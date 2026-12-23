@@ -238,3 +238,21 @@ def test_guide_nav_scrolls_to_section(win):
     g.show_section("arrays")
     assert g.scroll.verticalScrollBar().value() == min(g.section_view("arrays").y(),
                                                        g.scroll.verticalScrollBar().maximum())
+
+
+def test_guide_is_built_on_first_use_and_by_the_startup_window(app):
+    from nexa.ui.main_window import build_main_window
+    w = MainWindow()
+    try:
+        assert not w.guide.built                       # cheap window when the guide is never opened
+        w.show()
+        w.show_guide()
+        app.processEvents()
+        assert w.guide.built and len(w.guide.sections) == len(SECTIONS)
+    finally:
+        w.close()
+    w2 = build_main_window()
+    try:
+        assert w2.guide.built                          # what main.py builds behind the splash
+    finally:
+        w2.close()

@@ -51,6 +51,14 @@ FINISH
 """
 
 
+def build_main_window() -> "MainWindow":
+    """The window with every page ready (used behind the splash screen, so the first
+    visit to the language guide is instant)."""
+    window = MainWindow()
+    window.guide.ensure_built()
+    return window
+
+
 def example_files() -> list[Path]:
     return sorted(EXAMPLES_DIR.glob("*.nx")) + sorted((EXAMPLES_DIR / "invalid").glob("*.nx"))
 

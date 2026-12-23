@@ -8,14 +8,14 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
-from nexa.ui.main_window import MainWindow
+from nexa.ui.main_window import build_main_window
 from nexa.ui.splash import StartupController
 
 
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Nexa Compiler Workbench")
-    startup = StartupController(MainWindow, show_window=lambda w: w.showMaximized())
+    startup = StartupController(build_main_window, show_window=lambda w: w.showMaximized())
     startup.start()
     return app.exec()
 

@@ -6,10 +6,12 @@ example's code, and the main window opens the compiler with it.
 from __future__ import annotations
 
 import html
+import math
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QPlainTextEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QTextBrowser,
+                               QVBoxLayout, QWidget)
 
 from .dashboard import make_top_bar
 from .guide_content import SECTIONS, Example, Section
@@ -51,6 +53,36 @@ def table_html(section: Section, rows, query: str = "") -> str:
         body.append(f'<tr style="background-color:{bg};">{"".join(cells)}</tr>')
     return (f'<table width="100%" cellspacing="0" cellpadding="0">'
             f'<tr style="background-color:#F7F9FC;">{head}</tr>{"".join(body)}</table>')
+
+
+class FitHeightText(QTextBrowser):
+    """Read-only rich text whose height follows its content, without scrollbars.
+
+    Used for the keyword tables instead of a word-wrapped QLabel: QLabel tries several widths
+    to balance wrapped rich text, which made the first display of the guide take ~1.2 s."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setOpenLinks(False)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.document().setDocumentMargin(0)
+
+    def setText(self, text: str) -> None:
+        self.setHtml(text)
+        self._fit()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        self.document().setTextWidth(self.viewport().width())
+        h = math.ceil(self.document().size().height()) + 2 * self.frameWidth()
+        if h != self.height():
+            self.setFixedHeight(h)
 
 
 class ExampleBox(QFrame):
@@ -115,11 +147,8 @@ class SectionView(QFrame):
         intro.setObjectName("sectionIntro")
         intro.setWordWrap(True)
         intro.setTextFormat(Qt.RichText)
-        self.table = QLabel()
+        self.table = FitHeightText()
         self.table.setObjectName("guideTable")
-        self.table.setTextFormat(Qt.RichText)
-        self.table.setWordWrap(True)
-        self.table.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.visible_rows = list(section.rows)
 
         lay = QVBoxLayout(self)
@@ -173,31 +202,19 @@ class GuidePage(QWidget):
         self.nav = QListWidget()
         self.nav.setObjectName("guideNav")
         self.nav.setFixedWidth(250)
-        self.sections: list[SectionView] = []
-        content = QWidget()
-        content.setObjectName("guideContent")
-        col = QVBoxLayout(content)
-        col.setContentsMargins(24, 16, 24, 24)
-        col.setSpacing(16)
         for s in SECTIONS:
-            view = SectionView(s)
-            view.try_code.connect(self.try_code)
-            self.sections.append(view)
-            col.addWidget(view)
             item = QListWidgetItem(s.title)
             item.setData(Qt.UserRole, s.key)
             self.nav.addItem(item)
+        self.sections: list[SectionView] = []     # built by ensure_built()
         self.no_results = QLabel()
         self.no_results.setObjectName("noResults")
         self.no_results.setAlignment(Qt.AlignCenter)
         self.no_results.hide()
-        col.addWidget(self.no_results)
-        col.addStretch(1)
 
         self.scroll = QScrollArea()
         self.scroll.setObjectName("guideScroll")
         self.scroll.setWidgetResizable(True)
-        self.scroll.setWidget(content)
         self.scroll.verticalScrollBar().valueChanged.connect(self._sync_nav)
         self.nav.currentRowChanged.connect(self._nav_clicked)
         self._syncing = False
@@ -213,16 +230,47 @@ class GuidePage(QWidget):
         lay.addWidget(bar)
         lay.addLayout(body, 1)
 
+    # ------------------------------------------------------------- content
+    @property
+    def built(self) -> bool:
+        return bool(self.sections)
+
+    def ensure_built(self) -> None:
+        """Create the section widgets. Laying out 14 rich-text tables and 24 code boxes takes
+        ~0.6 s, so it is done once, on first use (the app's splash screen does it up front)."""
+        if self.built:
+            return
+        content = QWidget()
+        content.setObjectName("guideContent")
+        col = QVBoxLayout(content)
+        col.setContentsMargins(24, 16, 24, 24)
+        col.setSpacing(16)
+        for s in SECTIONS:
+            view = SectionView(s)
+            view.try_code.connect(self.try_code)
+            self.sections.append(view)
+            col.addWidget(view)
+        col.addWidget(self.no_results)
+        col.addStretch(1)
+        self.scroll.setWidget(content)
+
+    def showEvent(self, event) -> None:
+        self.ensure_built()
+        super().showEvent(event)
+
     # ------------------------------------------------------------ navigation
     def section_view(self, key: str) -> SectionView:
+        self.ensure_built()
         return next(v for v in self.sections if v.section.key == key)
 
     def show_section(self, key: str) -> None:
-        self.nav.setCurrentRow([v.section.key for v in self.sections].index(key))
+        self.ensure_built()
+        self.nav.setCurrentRow([s.key for s in SECTIONS].index(key))
 
     def _nav_clicked(self, row: int) -> None:
         if self._syncing or row < 0:
             return
+        self.ensure_built()
         self.scroll.verticalScrollBar().setValue(self.sections[row].y())
 
     def _sync_nav(self, value: int) -> None:
@@ -238,6 +286,7 @@ class GuidePage(QWidget):
 
     # ---------------------------------------------------------------- search
     def filter(self, text: str) -> None:
+        self.ensure_built()
         shown = 0
         for i, view in enumerate(self.sections):
             match = view.apply_filter(text)
@@ -249,5 +298,6 @@ class GuidePage(QWidget):
         self.scroll.verticalScrollBar().setValue(0)
 
     def visible_keywords(self) -> list[str]:
+        self.ensure_built()
         return [r[0] for v in self.sections if v.isVisibleTo(self) and v.section.is_keyword_table
                 for r in v.visible_rows]
