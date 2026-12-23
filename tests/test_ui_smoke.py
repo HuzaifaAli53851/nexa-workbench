@@ -51,6 +51,7 @@ def reset_window(w: MainWindow) -> MainWindow:
     w.example_box.setCurrentIndex(0)
     w._update_title()
     w.refresh()
+    w.show_dashboard()
     w.lexical.tokens_view.clearSelection()            # refresh() already cleared the DFA path
     return w
 
@@ -62,7 +63,7 @@ def win(shared_window):
 
 def window_state(w: MainWindow) -> dict:
     return {
-        "method": w.syntax.method, "stack": w.syntax.stack.currentIndex(), "tabs": w.syntax.tab_titles(),
+        "page": w.current_page, "method": w.syntax.method, "stack": w.syntax.stack.currentIndex(), "tabs": w.syntax.tab_titles(),
         "prefer_shift": (w.syntax.prefer_shift_box.isChecked(), w.syntax.prefer_shift_box.isHidden(),
                          w.syntax.prefer_shift_banner.isHidden()),
         "source": w.editor.toPlainText(), "modified": w.editor.document().isModified(),
@@ -82,6 +83,7 @@ def test_reset_window_matches_fresh_window(shared_window):
     w.syntax.prefer_shift_box.setChecked(True)
     w.lexical.only_used_box.setChecked(True)
     w.lexical.view_buttons.button(1).click()
+    w.show_compiler()
     w.editor.setPlainText("BEGIN #")
     reset_window(w)
     fresh = MainWindow()

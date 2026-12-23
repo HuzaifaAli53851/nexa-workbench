@@ -1,6 +1,9 @@
 """Nexa Compiler Workbench: PySide6 main window (spec sections 16 and 19).
 
-Flow (as the instructor asked):
+Pages (a QStackedWidget): Dashboard -> Language Guide or Compiler; every page but the
+dashboard has a Home button.
+
+Compiler page flow (as the instructor asked):
   1. pick a sample program (editable) or write your own code       -> left column
   2. tokens, lexical errors and the DFA update live while typing   -> middle column
   3. pick a parser                                                 -> right column
@@ -14,12 +17,14 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QLabel, QMainWindow,
-                               QMessageBox, QSplitter, QToolBar, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QLabel, QMainWindow, QMessageBox,
+                               QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import workbench as wb
 from ..grammar.nexa_grammar import GRAMMAR_VERSION
 from ..lexer import tokenize
+from .dashboard import DashboardPage, make_top_bar
+from .guide_page import GuidePage
 from .lexical_panel import LexicalPanel
 from .syntax_panel import SyntaxPanel
 from .widgets import CodeEditor
@@ -56,8 +61,17 @@ class MainWindow(QMainWindow):
         self.current_file: Path | None = None
         self.last_result: wb.RunResult | None = None
         self.resize(1600, 900)
-        self._build_toolbar()
-        self._build_body()
+        self._build_compiler_page()
+        self.dashboard = DashboardPage()
+        self.guide = GuidePage()
+        self.pages = QStackedWidget()
+        for page in (self.dashboard, self.guide, self.compiler_page):
+            self.pages.addWidget(page)
+        self.setCentralWidget(self.pages)
+        self.dashboard.open_guide.connect(self.show_guide)
+        self.dashboard.open_compiler.connect(self.show_compiler)
+        self.guide.home_requested.connect(self.show_dashboard)
+        self.guide.try_code.connect(self.try_code)
 
         self._debounce = QTimer(self)
         self._debounce.setSingleShot(True)
@@ -69,12 +83,49 @@ class MainWindow(QMainWindow):
         self._update_title()
         self.refresh()
 
+    # ------------------------------------------------------------------- pages
+    @property
+    def current_page(self) -> str:
+        return {self.dashboard: "dashboard", self.guide: "guide",
+                self.compiler_page: "compiler"}[self.pages.currentWidget()]
+
+    def show_dashboard(self) -> None:
+        self.pages.setCurrentWidget(self.dashboard)
+
+    def show_guide(self) -> None:
+        self.pages.setCurrentWidget(self.guide)
+
+    def show_compiler(self) -> None:
+        self.pages.setCurrentWidget(self.compiler_page)
+        self.editor.setFocus()
+
+    def try_code(self, code: str) -> None:
+        """'Try it' in the guide: open the compiler with this example as unsaved code."""
+        if not self._confirm_discard():
+            return
+        self.editor.setPlainText(code)
+        self.editor.document().setModified(False)
+        self.current_file = None
+        self.example_box.setCurrentIndex(0)
+        self._update_title()
+        self.refresh()
+        self.show_compiler()
+
     # ------------------------------------------------------------------ layout
+    def _build_compiler_page(self) -> None:
+        self._build_toolbar()
+        self._build_body()
+        self.compiler_page = QWidget()
+        lay = QVBoxLayout(self.compiler_page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(self.compiler_bar)
+        lay.addWidget(self.splitter, 1)
+
     def _build_toolbar(self) -> None:
-        tb = QToolBar("Main")
-        tb.setMovable(False)
-        self.addToolBar(tb)
-        tb.addWidget(QLabel(" Sample program: "))
+        bar, tb, self.compiler_home_button = make_top_bar("Compiler", self.show_dashboard)
+        self.compiler_bar = bar
+        tb.addWidget(QLabel("Sample program:"))
         self.example_box = QComboBox()
         self.example_box.setMinimumWidth(260)
         self.example_box.addItem(OWN_CODE, None)
@@ -83,13 +134,17 @@ class MainWindow(QMainWindow):
             self.example_box.addItem(label, str(p))
         self.example_box.activated.connect(self._example_chosen)
         tb.addWidget(self.example_box)
-        tb.addSeparator()
         for text, shortcut, slot in [("Open…", QKeySequence.Open, self.open_file),
                                      ("Save", QKeySequence.Save, self.save_file)]:
             act = QAction(text, self)
             act.setShortcut(shortcut)
             act.triggered.connect(slot)
-            tb.addAction(act)
+            self.addAction(act)                  # shortcut works on every page
+            btn = QPushButton(text)
+            btn.setToolTip(f"{text.rstrip('…')} ({act.shortcut().toString()})")
+            btn.clicked.connect(act.trigger)
+            tb.addWidget(btn)
+        tb.addStretch(1)
 
     def _build_body(self) -> None:
         self.editor = CodeEditor()
@@ -119,7 +174,6 @@ class MainWindow(QMainWindow):
         self.splitter.addWidget(self.syntax)
         self.splitter.setSizes([480, 520, 600])
         self.splitter.setChildrenCollapsible(False)
-        self.setCentralWidget(self.splitter)
 
     # ------------------------------------------------------------- analysis
     def refresh(self) -> None:
@@ -181,6 +235,7 @@ class MainWindow(QMainWindow):
                                               "Nexa programs (*.nx);;All files (*)")
         if name:
             self.load_file(Path(name))
+            self.show_compiler()
 
     def save_file(self) -> None:
         is_sample = self.current_file is not None and EXAMPLES_DIR in self.current_file.resolve().parents
