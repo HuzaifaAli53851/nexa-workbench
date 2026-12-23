@@ -39,12 +39,13 @@ class LexicalPanel(QWidget):
         tf.setBold(True)
         title.setFont(tf)
 
-        # a) tokens: a table, or the textbook stream  <ID, marks> <ASSIGN, :=> ...
+        # a) tokens: a table, or the textbook stream  <NUM> <ID, marks> <ASSIGN> ...
         self.tokens_view = make_table_view()
         self.tokens_caption = _section("Tokens")
         self.stream_view = QPlainTextEdit(readOnly=True)
         self.stream_view.setFont(mono_font(10))
-        self.stream_view.setToolTip("One source line per row: <TOKEN TYPE, lexeme>. "
+        self.stream_view.setToolTip("One source line per row: <TYPE> for keywords and symbols, <TYPE, lexeme> for "
+                                    "identifiers and literals. "
                                     "Click a token to see its DFA path.")
         self.stream_view.cursorPositionChanged.connect(self._stream_clicked)
         self._stream_spans: list[wb.StreamSpan] = []

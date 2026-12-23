@@ -67,16 +67,28 @@ FINISH"""
 def test_token_pair_format():
     toks = tokenize(BASIC).tokens
     assert [wb.token_pair(t) for t in toks[:6]] == [
-        "<BEGIN, BEGIN>", "<NUM, NUM>", "<ID, student_marks>", "<ASSIGN, :=>", "<INT_LIT, 85>", "<TERMINATOR, />"]
+        "<BEGIN>", "<NUM>", "<ID, student_marks>", "<ASSIGN>", "<INT_LIT, 85>", "<TERMINATOR>"]
     assert wb.token_pair(toks[-1]) == "<EOF>"
+
+
+def test_only_identifiers_and_literals_show_a_lexeme():
+    toks = tokenize("BEGIN\nDEC d := 1.5/\nLETTER c := 'x'/\nFLAG f := TRUE ALL NOT FALSE/\n"
+                    "SHOW(LENGTH(a) ADD -2)/\nFINISH").tokens
+    pairs = {t.type: wb.token_pair(t) for t in toks}
+    assert pairs["DEC_LIT"] == "<DEC_LIT, 1.5>" and pairs["CHAR_LIT"] == "<CHAR_LIT, 'x'>"
+    assert pairs["ID"].startswith("<ID, ")
+    for t in toks:
+        if t.type not in wb.LEXEME_TOKEN_TYPES:
+            assert wb.token_pair(t) == f"<{t.type}>", t
+    assert {"TRUE", "FALSE", "NOT", "ALL", "MINUS", "LENGTH", "LPAREN"} <= set(pairs)
 
 
 def test_token_stream_text_one_row_per_source_line():
     assert wb.token_stream_text(tokenize(BASIC).tokens).split("\n") == [
-        "1 | <BEGIN, BEGIN>",
-        "2 | <NUM, NUM> <ID, student_marks> <ASSIGN, :=> <INT_LIT, 85> <TERMINATOR, />",
-        '3 | <TEXT, TEXT> <ID, s> <ASSIGN, :=> <STR_LIT, "a b"> <TERMINATOR, />',
-        "4 | <FINISH, FINISH> <EOF>",       # no newline after FINISH, so EOF is on line 4
+        "1 | <BEGIN>",
+        "2 | <NUM> <ID, student_marks> <ASSIGN> <INT_LIT, 85> <TERMINATOR>",
+        '3 | <TEXT> <ID, s> <ASSIGN> <STR_LIT, "a b"> <TERMINATOR>',
+        "4 | <FINISH> <EOF>",       # no newline after FINISH, so EOF is on line 4
     ]
     assert wb.token_stream_text(tokenize(BASIC + "\n").tokens).split("\n")[-1] == "5 | <EOF>"
 
@@ -96,7 +108,7 @@ def test_token_stream_spans_point_at_each_token():
 def test_cli_tokens_stream(capsys):
     assert main(["tokens", "examples/01_basic.nx", "--stream"]) == 0
     out = capsys.readouterr().out
-    assert "3 | <NUM, NUM> <ID, age> <ASSIGN, :=> <INT_LIT, 20> <TERMINATOR, />" in out
+    assert "3 | <NUM> <ID, age> <ASSIGN> <INT_LIT, 20> <TERMINATOR>" in out
     assert "<ID, student_name>" in out and "<EOF>" in out
     assert "CATEGORY" not in out                        # stream mode replaces the table
 

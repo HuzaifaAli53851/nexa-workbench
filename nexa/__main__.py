@@ -6,7 +6,7 @@ Examples
   python -m nexa run examples/01_basic.nx --parser "SLR(1)"   # any of the 5 methods
   python -m nexa run examples/01_basic.nx --parser "LR(0)" --prefer-shift   # LR(0) demo only
   python -m nexa tokens examples/05_loops.nx
-  python -m nexa tokens examples/05_loops.nx --stream   # <ID, marks> <ASSIGN, :=> ... per line
+  python -m nexa tokens examples/05_loops.nx --stream   # <NUM> <ID, marks> <ASSIGN> ... per line
   python -m nexa grammar            # grammar, FIRST/FOLLOW, compatibility report
   python -m nexa table              # LL(1) predictive table (non-empty cells)
   python -m nexa states --parser "SLR(1)" [--state N] [--find TEXT]   # LR item sets + transitions
@@ -37,7 +37,7 @@ def _read(path: str) -> str:
 def cmd_tokens(args) -> int:
     lex = tokenize(_read(args.file))
     if args.stream:
-        _hr("TOKEN STREAM  (line | <TYPE, lexeme> ...)")
+        _hr("TOKEN STREAM  (line | <TYPE> or <TYPE, lexeme> for identifiers and literals)")
         print(wb.token_stream_text(lex.tokens))
     else:
         _hr("TOKENS")

@@ -95,11 +95,17 @@ def run(source: str, method: str = "LL(1)", prefer_shift: bool = False) -> RunRe
 
 
 # ---------------------------------------------------------------------------
-# Token stream text: <ID, student_marks> <ASSIGN, :=> ...  (GUI "Stream view", `tokens --stream`)
+# Token stream text: <NUM> <ID, student_marks> <ASSIGN> <INT_LIT, 85> <TERMINATOR>
+# (GUI "Stream view", `tokens --stream`)
 # ---------------------------------------------------------------------------
+# Only these token types carry information beyond their type, so only they show a lexeme.
+# For a keyword or symbol the type already says everything (<BEGIN>, <ASSIGN>, <TERMINATOR>).
+LEXEME_TOKEN_TYPES = frozenset({"ID", "INT_LIT", "DEC_LIT", "STR_LIT", "CHAR_LIT"})
+
+
 def token_pair(tok) -> str:
-    """One token in textbook form: <TYPE, lexeme>; end of input is <EOF>."""
-    return "<EOF>" if tok.type == "EOF" else f"<{tok.type}, {tok.lexeme}>"
+    """One token in textbook form: <ID, marks>, <INT_LIT, 85>; keywords and symbols <BEGIN>, <ASSIGN>; <EOF>."""
+    return f"<{tok.type}, {tok.lexeme}>" if tok.type in LEXEME_TOKEN_TYPES else f"<{tok.type}>"
 
 
 @dataclass
@@ -111,7 +117,7 @@ class StreamSpan:
 
 
 def token_stream_lines(tokens) -> list[tuple[int, str]]:
-    """Tokens grouped by source line: [(line, "<NUM, NUM> <ID, marks> ..."), ...]."""
+    """Tokens grouped by source line: [(line, "<NUM> <ID, marks> ..."), ...]."""
     lines: list[tuple[int, list[str]]] = []
     for t in tokens:
         if not lines or lines[-1][0] != t.line:
@@ -121,7 +127,7 @@ def token_stream_lines(tokens) -> list[tuple[int, str]]:
 
 
 def token_stream_layout(tokens) -> tuple[str, list[StreamSpan]]:
-    """The whole stream, one source line per row ("  3 | <NUM, NUM> <ID, marks> ..."),
+    """The whole stream, one source line per row ("  3 | <NUM> <ID, marks> ..."),
     plus where each token sits in it (so a click in the GUI can find the token)."""
     w = len(str(tokens[-1].line)) if tokens else 1
     rows: list[str] = []

@@ -313,7 +313,7 @@ def test_token_view_toggle_and_stream(win):
     lex.view_buttons.button(1).click()
     assert lex.token_view_mode == "Stream view" and lex.token_stack.currentWidget() is lex.stream_view
     assert lex.stream_text() == wb.token_stream_text(lex.lex.tokens)
-    assert "3 | <NUM, NUM> <ID, age> <ASSIGN, :=> <INT_LIT, 20> <TERMINATOR, />" in lex.stream_text()
+    assert "3 | <NUM> <ID, age> <ASSIGN> <INT_LIT, 20> <TERMINATOR>" in lex.stream_text()
     lex.view_buttons.button(0).click()
     assert lex.token_stack.currentWidget() is lex.tokens_view
 
@@ -323,7 +323,7 @@ def test_stream_view_updates_live_and_keeps_pairs_together(win):
     win.editor.setPlainText('BEGIN\nTEXT student_marks := "a b"/\nFINISH')
     win.refresh()
     text = win.lexical.stream_text()
-    assert '2 | <TEXT, TEXT> <ID, student_marks> <ASSIGN, :=> <STR_LIT, "a b"> <TERMINATOR, />' in text
+    assert '2 | <TEXT> <ID, student_marks> <ASSIGN> <STR_LIT, "a b"> <TERMINATOR>' in text
     shown = win.lexical.stream_view.document().toRawText()   # toPlainText() turns NBSP into spaces
     assert '<STR_LIT,\u00a0"a\u00a0b">' in shown          # wrapping never splits a pair
     assert win.lexical.token_view_mode == "Stream view"     # the chosen view survives a refresh
