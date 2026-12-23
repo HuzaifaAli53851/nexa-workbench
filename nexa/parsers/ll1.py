@@ -8,6 +8,7 @@ from ..errors import Diagnostic
 from ..grammar.grammar import EPSILON, Grammar, Production
 from ..parse_tree import ParseNode
 from ..tokens import END_MARKER, Token
+from .hints import describe_token, syntax_hint
 
 
 @dataclass
@@ -109,16 +110,13 @@ def ll1_parse(tokens: list[Token], table: LL1Table, max_steps: int = 200_000) ->
                 pos += 1
                 snapshot(f"Match {top} '{tok.lexeme}'")
                 continue
-            return _fail(steps, root, tok, f"expected {top} but found {_describe(tok)}")
+            return _fail(steps, root, tok, f"expected {top} but found {describe_token(tok)}")
 
         prod = table.get(top, look)
         if prod is None:
             expected = table.expected(top)
-            msg = f"unexpected {_describe(tok)} while parsing {top}; expected one of: {', '.join(expected)}"
-            if "TERMINATOR" in expected and look != "TERMINATOR":
-                msg += "  (hint: missing '/' at the end of the previous statement?)"
-            elif "RBRACE" in expected and look in ("FINISH", END_MARKER):
-                msg += "  (hint: a block is missing its closing '}')"
+            msg = (f"unexpected {describe_token(tok)} while parsing {top}; expected one of: "
+                   f"{', '.join(expected)}" + syntax_hint(expected, look))
             return _fail(steps, root, tok, msg)
         stack.pop()
         if prod.rhs:
@@ -130,10 +128,6 @@ def ll1_parse(tokens: list[Token], table: LL1Table, max_steps: int = 200_000) ->
             node.children = [ParseNode(EPSILON, is_epsilon=True)]
         snapshot(f"Expand {prod}")
     return _fail(steps, root, tokens[pos], "parser step limit exceeded")
-
-
-def _describe(tok: Token) -> str:
-    return "end of input" if tok.type == "EOF" else f"{tok.type} '{tok.lexeme}'"
 
 
 def _fail(steps, root, tok: Token, msg: str) -> ParseResult:

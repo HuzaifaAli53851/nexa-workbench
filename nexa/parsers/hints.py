@@ -1,9 +1,4 @@
-"""Student-facing syntax-error helpers shared by the parse drivers.
-
-The LR driver uses these functions. The LL(1) driver (nexa/parsers/ll1.py) still
-has its own copy of the same two hint rules, because that file is frozen for
-this milestone. tests/test_lr_driver.py checks that both produce identical text.
-"""
+"""Student-facing syntax-error helpers shared by the LL(1) and LR parse drivers."""
 from __future__ import annotations
 
 from ..tokens import END_MARKER, Token

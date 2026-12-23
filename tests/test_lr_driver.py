@@ -111,14 +111,43 @@ def test_syntax_error_message_and_hints():
     assert "missing its closing '}'" in res.diagnostics[0].message
 
 
-def test_shared_hint_matches_ll1_text():
-    """ll1.py keeps its own copy of the hint rules (frozen file); both must say the same thing."""
-    for source, expected in [("BEGIN\nNUM marks := 85\nSHOW(marks)/\nFINISH", ["TERMINATOR"]),
-                             (src(ROOT / "examples" / "invalid" / "unmatched_brace.nx"), ["RBRACE"])]:
-        ll_msg = wb.run(source, "LL(1)").diagnostics[0].message
-        look = "SHOW" if "SHOW" in ll_msg.split(";")[0] else "$"
-        hint = syntax_hint(expected, look)
-        assert hint and ll_msg.endswith(hint)
+# Exact LL(1) messages from milestone 2 (commit df4e963), before ll1.py moved to the shared
+# hint helper. Any change to LL(1) error wording must be deliberate and update these.
+LL1_GOLDEN = {
+    "missing_terminator.nx": "SYNTAX ERROR at line 3, column 1: unexpected SHOW 'SHOW' while parsing TermTail; "
+        "expected one of: RPAREN, COMMA, TERMINATOR, RBRACKET, SEMICOLON, ANY, ALL, ADD, SUBTRACT, MULTIPLY, "
+        "DIVIDE, MOD, EQ, NE, GT, LT, GE, LE  (hint: missing '/' at the end of the previous statement?)",
+    "unmatched_brace.nx": "SYNTAX ERROR at line 6, column 1: unexpected FINISH 'FINISH' while parsing StmtList; "
+        "expected one of: ID, RBRACE, ARRAY, ACCEPT, SHOW, GIVE, EXIT, SKIP, CHECK, REPEAT, COUNT, "
+        "SEARCH_UNIVERSITY, FIND_COURSE, CHECK_ELIGIBILITY, FIND_SCHOLARSHIP, NUM, DEC, PRECISE, TEXT, LETTER, "
+        "FLAG  (hint: a block is missing its closing '}')",
+    "chained_comparison.nx": "SYNTAX ERROR at line 3, column 18: unexpected LT 'LT' while parsing AndTail; "
+        "expected one of: RPAREN, COMMA, TERMINATOR, RBRACKET, SEMICOLON, ANY, ALL  "
+        "(hint: missing '/' at the end of the previous statement?)",
+}
+LL1_GOLDEN_INLINE = {
+    "BEGIN\nCHECK (x GT 1)\n{\nSHOW(x)/\n": "SYNTAX ERROR at line 5, column 1: unexpected end of input while "
+        "parsing StmtList; expected one of: ID, RBRACE, ARRAY, ACCEPT, SHOW, GIVE, EXIT, SKIP, CHECK, REPEAT, "
+        "COUNT, SEARCH_UNIVERSITY, FIND_COURSE, CHECK_ELIGIBILITY, FIND_SCHOLARSHIP, NUM, DEC, PRECISE, TEXT, "
+        "LETTER, FLAG  (hint: a block is missing its closing '}')",
+    "BEGIN\nFINISH\nNUM": "SYNTAX ERROR at line 3, column 1: unexpected token 'NUM' after end of program",
+}
+
+
+def test_ll1_error_text_unchanged():
+    """ll1.py now uses nexa/parsers/hints.py; its messages must be exactly what they were."""
+    for name, expected in LL1_GOLDEN.items():
+        assert str(wb.run(src(ROOT / "examples" / "invalid" / name), "LL(1)").diagnostics[0]) == expected
+    for source, expected in LL1_GOLDEN_INLINE.items():
+        assert str(wb.run(source, "LL(1)").diagnostics[0]) == expected
+
+
+def test_hint_helper_rules():
+    assert "missing '/'" in syntax_hint(["TERMINATOR", "ADD"], "SHOW")
+    assert syntax_hint(["TERMINATOR"], "TERMINATOR") == ""
+    assert "closing '}'" in syntax_hint(["RBRACE"], "FINISH")
+    assert "closing '}'" in syntax_hint(["RBRACE"], "$")
+    assert syntax_hint(["RBRACE"], "SHOW") == ""
 
 
 def test_prefer_shift_rejected_for_other_methods():
