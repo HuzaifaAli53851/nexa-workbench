@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidg
 
 from .dashboard import make_top_bar
 from .guide_content import SECTIONS, Example, Section
+from .highlighter import NexaHighlighter
 from .widgets import mono_font
 
 EXPECT_BADGES = {
@@ -116,7 +117,8 @@ class ExampleBox(QFrame):
         self.code = QPlainTextEdit(example.code)
         self.code.setObjectName("exampleCode")
         self.code.setReadOnly(True)
-        self.code.setFont(mono_font(11))
+        self.code.setFont(mono_font())
+        self.highlighter = NexaHighlighter(self.code.document())
         self.code.setLineWrapMode(QPlainTextEdit.NoWrap)
         self.code.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         lines = example.code.count("\n") + 1

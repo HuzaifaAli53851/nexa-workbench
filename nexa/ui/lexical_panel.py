@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QHBoxLayout, QLabel, QPl
 
 from .. import workbench as wb
 from ..lexer import LexResult, TokenTrace
+from . import theme
 from .dfa_view import DfaView
 from .widgets import ERROR_BG, SimpleTableModel, fit_columns, make_table_view, mono_font
 
@@ -43,7 +44,7 @@ class LexicalPanel(QWidget):
         self.tokens_view = make_table_view()
         self.tokens_caption = _section("Tokens")
         self.stream_view = QPlainTextEdit(readOnly=True)
-        self.stream_view.setFont(mono_font(10))
+        self.stream_view.setFont(mono_font())
         self.stream_view.setToolTip("One source line per row: <TYPE> for keywords and symbols, <TYPE, lexeme> for "
                                     "identifiers and literals. "
                                     "Click a token to see its DFA path.")
@@ -92,11 +93,11 @@ class LexicalPanel(QWidget):
         self.path_label = QLabel("Click a token to see its exact path through the DFA.")
         self.path_label.setWordWrap(True)
         self.path_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.path_label.setFont(QFont("Consolas", 10))
-        legend = QLabel('<span style="color:#2f6fdf">■</span> used by this code &nbsp; '
-                        '<span style="color:#e8590c">■</span> selected token &nbsp; '
-                        '<span style="color:#c62828">■</span> lexical error &nbsp; '
-                        '<span style="color:#aaaaaa">■</span> unused &nbsp; ◎ accepting '
+        self.path_label.setFont(mono_font())
+        legend = QLabel(f'<span style="color:{theme.PRIMARY}">■</span> used by this code &nbsp; '
+                        f'<span style="color:{theme.ACCENT}">■</span> selected token &nbsp; '
+                        f'<span style="color:{theme.ERROR}">■</span> lexical error &nbsp; '
+                        '<span style="color:#CBD5E1">■</span> unused &nbsp; ◎ accepting '
                         '&nbsp;·&nbsp; Ctrl+wheel zoom, drag to pan, hover for details')
         dfa_bar = QHBoxLayout()
         dfa_bar.addWidget(_section("Lexer DFA"))
@@ -146,10 +147,10 @@ class LexicalPanel(QWidget):
         self.err_box.setMaximumHeight(16777215 if erows else 44)   # give the DFA the room when clean
         if lex.ok:
             self.errors_status.setText("No lexical errors")
-            self.errors_status.setStyleSheet("color: #1e7b34;")
+            theme.set_state(self.errors_status, "ok")
         else:
             self.errors_status.setText(f"{len(lex.errors)} lexical error(s)")
-            self.errors_status.setStyleSheet("color: #b42318;")
+            theme.set_state(self.errors_status, "error")
 
         self.dfa.set_usage(wb.dfa_usage(lex))
         self.dfa.set_path([])

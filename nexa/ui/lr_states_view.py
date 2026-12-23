@@ -24,14 +24,14 @@ class LRStatesView(QWidget):
         self.count_label = QLabel()
 
         self.state_list = QListWidget()
-        self.state_list.setFont(mono_font(10))
+        self.state_list.setFont(mono_font())
         self.state_list.currentItemChanged.connect(self._show_state)
 
         self.items_text = QPlainTextEdit(readOnly=True)
-        self.items_text.setFont(mono_font(10))
+        self.items_text.setFont(mono_font())
         self.items_text.setLineWrapMode(QPlainTextEdit.NoWrap)
         self.trans_list = QListWidget()
-        self.trans_list.setFont(mono_font(10))
+        self.trans_list.setFont(mono_font())
         self.trans_list.setToolTip("Double-click a transition to go to its target state")
         self.trans_list.itemDoubleClicked.connect(self._follow)
 

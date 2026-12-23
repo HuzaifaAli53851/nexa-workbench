@@ -17,7 +17,10 @@ from nexa.ui.splash import STARTUP_STEPS, StartupController  # noqa: E402
 
 @pytest.fixture(scope="module")
 def app():
-    return QApplication.instance() or QApplication([])
+    from nexa.ui.theme import apply_theme
+    application = QApplication.instance() or QApplication([])
+    apply_theme(application)          # test with the real look: Fusion, light palette, style.qss
+    return application
 
 
 def wait_until(app, cond, timeout_s: float = 20.0) -> None:
@@ -90,11 +93,13 @@ def win(window):
     return window
 
 
-def test_splash_fades_into_dashboard(app):
-    ctl, w = run_startup(app, MainWindow)
-    assert w.current_page == "dashboard" and w.isVisible()
+def test_splash_fades_into_dashboard(app, window):
+    window.hide()
+    window.show_dashboard()
+    ctl, w = run_startup(app, lambda: window)          # the module's window, as main.py's would be
+    assert w is window and w.current_page == "dashboard" and w.isVisible()
+    assert w.windowOpacity() == 1.0 and not ctl.splash.isVisible()
     assert w.dashboard.title.text() == "Nexa" and w.dashboard.subtitle.text() == "Compiler Workbench"
-    w.close()
 
 
 def test_dashboard_cards(win):
@@ -240,19 +245,136 @@ def test_guide_nav_scrolls_to_section(win):
                                                        g.scroll.verticalScrollBar().maximum())
 
 
-def test_guide_is_built_on_first_use_and_by_the_startup_window(app):
-    from nexa.ui.main_window import build_main_window
-    w = MainWindow()
+def test_guide_is_built_on_first_use_and_by_the_startup_window(app, monkeypatch):
+    from nexa.ui import main_window
+    from nexa.ui.guide_page import GuidePage
+    page = GuidePage()
     try:
-        assert not w.guide.built                       # cheap window when the guide is never opened
-        w.show()
-        w.show_guide()
+        assert not page.built                          # cheap until it is first shown or used
+        page.show()
         app.processEvents()
-        assert w.guide.built and len(w.guide.sections) == len(SECTIONS)
+        assert page.built and len(page.sections) == len(SECTIONS)
     finally:
-        w.close()
-    w2 = build_main_window()
-    try:
-        assert w2.guide.built                          # what main.py builds behind the splash
-    finally:
-        w2.close()
+        page.close()
+
+    class FakeWindow:                                   # build_main_window without a real window
+        def __init__(self):
+            self.guide = GuidePage()
+    monkeypatch.setattr(main_window, "MainWindow", FakeWindow)
+    assert main_window.build_main_window().guide.built  # what main.py builds behind the splash
+
+
+# ------------------------------------------------------------- part 4: white theme
+from PySide6.QtGui import QColor, QPalette, QTextCharFormat  # noqa: E402
+
+from nexa.ui import theme  # noqa: E402
+from nexa.ui.highlighter import COMMENT_COLOR, ERROR_COLOR, GROUP_STYLES, NexaHighlighter  # noqa: E402
+from nexa.tokens import KEYWORD_CATEGORIES  # noqa: E402
+
+
+def _luminance(color) -> float:
+    return 0.2126 * color.redF() + 0.7152 * color.greenF() + 0.0722 * color.blueF()
+
+
+def test_theme_is_light_even_in_windows_dark_mode(app):
+    assert app.property("nexa_base_style").lower() == "fusion"
+    pal = app.palette()
+    for role in (QPalette.Window, QPalette.Base, QPalette.Button, QPalette.AlternateBase, QPalette.ToolTipBase):
+        assert _luminance(pal.color(role)) > 0.9, role             # white / near-white surfaces
+    for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
+        assert _luminance(pal.color(role)) < 0.3, role             # dark readable text
+    assert pal.color(QPalette.Window).name().upper() == theme.BACKGROUND
+    assert pal.color(QPalette.Highlight).name().upper() == theme.SELECTION
+    assert "background: #FFFFFF" in app.styleSheet()
+
+
+def test_stylesheet_has_no_dark_backgrounds():
+    import re
+    qss = re.sub(r"/\*.*?\*/", "", theme.STYLE_FILE.read_text(encoding="utf-8"), flags=re.S)
+    checked = 0
+    for selector, body in re.findall(r"([^{}]+)\{([^}]*)\}", qss):
+        if "::handle" in selector:
+            continue                       # scrollbar handles are grey bars, not surfaces
+        for value in re.findall(r"background(?:-color)?\s*:\s*(#[0-9A-Fa-f]{6})", body):
+            checked += 1
+            assert (_luminance(QColor(value)) > 0.75
+                    or value.upper() in (theme.PRIMARY, theme.PRIMARY_HOVER)), (selector.strip(), value)
+    assert checked > 20
+
+
+def test_every_visible_surface_is_light(window):
+    """Walk every widget of all three pages: no widget paints a dark background."""
+    for show in (window.show_dashboard, window.show_guide, window.show_compiler):
+        show()
+        QApplication.processEvents()
+    for w in window.findChildren(QWidget):
+        if w.objectName() == "tryButton" or (hasattr(w, "isChecked") and w.isChecked()):
+            continue                                                 # navy buttons by design
+        color = w.palette().color(w.backgroundRole())
+        if color.alpha() == 0:
+            continue                                                 # transparent (e.g. scrollbars)
+        assert _luminance(color) > 0.75, (type(w).__name__, w.objectName(), color.name())
+
+
+def test_highlighter_colours_follow_the_lexer(app):
+    from PySide6.QtWidgets import QPlainTextEdit
+    edit = QPlainTextEdit()                 # a document needs a layout before formats apply
+    doc = edit.document()
+    hl = NexaHighlighter(doc)
+    edit.setPlainText('NUM x := 12 ADD 3/ // note\nSHOW("hi")/ CHECK TRUE 12abc')
+    app.processEvents()
+
+    def fmt_at(line, col):
+        block = doc.findBlockByNumber(line)
+        for r in block.layout().formats():
+            if r.start <= col < r.start + r.length:
+                return QTextCharFormat(r.format)       # copy: the range is a temporary
+        return QTextCharFormat()
+
+    color = lambda line, col: fmt_at(line, col).foreground().color().name().upper()
+    assert color(0, 0) == GROUP_STYLES["DATA_TYPE"][0]      # NUM
+    assert fmt_at(0, 4).foreground().style() == Qt.NoBrush  # x: plain identifier
+    assert color(0, 12) == GROUP_STYLES["ARITHMETIC_OP"][0]  # ADD
+    assert color(0, 9) == GROUP_STYLES["INTEGER"][0]         # 12
+    assert color(0, 20) == COMMENT_COLOR and fmt_at(0, 20).fontItalic()
+    assert color(1, 0) == GROUP_STYLES["IO"][0]              # SHOW
+    assert color(1, 5) == GROUP_STYLES["STRING"][0]          # "hi"
+    assert color(1, 12) == GROUP_STYLES["CONDITION"][0]      # CHECK
+    assert color(1, 18) == GROUP_STYLES["BOOLEAN"][0]        # TRUE
+    err = fmt_at(1, 23)                                      # 12abc is a lexical error
+    assert err.foreground().color().name().upper() == ERROR_COLOR
+    assert err.underlineStyle() == QTextCharFormat.WaveUnderline
+    assert hl.document() is doc
+
+
+def test_every_keyword_group_has_a_highlight_colour():
+    assert set(KEYWORD_CATEGORIES.values()) <= set(GROUP_STYLES)
+
+
+def test_editor_and_examples_are_highlighted(window):
+    assert isinstance(window.editor.highlighter, NexaHighlighter)
+    assert all(isinstance(box.highlighter, NexaHighlighter)
+               for view in window.guide.sections for box in view.examples)
+    from PySide6.QtGui import QFont
+    font = window.editor.font()         # Consolas on Windows; the offscreen test platform has no fonts
+    assert font.pointSize() == theme.EDITOR_FONT_SIZE == 12
+    assert font.family() == "Consolas" or font.styleHint() == QFont.Monospace
+    assert window.editor.highlighter.document() is window.editor.document()
+
+
+def test_dfa_uses_theme_colours_and_refits_until_zoomed(window):
+    from nexa.ui import dfa_view
+    assert dfa_view.C_USED_LINE.name().upper() == theme.PRIMARY
+    assert dfa_view.C_ERR_LINE.name().upper() == theme.ERROR
+    assert dfa_view.C_PATH_LINE.name().upper() == theme.ACCENT
+    window.show_compiler()
+    view = window.lexical.dfa
+    view.resize(300, 200); QApplication.processEvents()
+    small = view.transform().m11()
+    view.resize(900, 600); QApplication.processEvents()
+    assert view.transform().m11() > small            # still fitted after the window grows
+    view.user_zoomed = True
+    zoom = view.transform().m11()
+    view.resize(500, 400); QApplication.processEvents()
+    assert view.transform().m11() == zoom            # the user's zoom is kept
+    view.user_zoomed = False

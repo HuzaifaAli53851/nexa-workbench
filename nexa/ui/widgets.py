@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QTextCursor, QTextFormat
+from PySide6.QtGui import QColor, QFont, QPainter, QTextCursor, QTextFormat
 from PySide6.QtWidgets import QHeaderView, QPlainTextEdit, QTableView, QTextEdit, QWidget
 
-ERROR_BG = QColor("#ffd7d7")
-WARN_BG = QColor("#fff1c2")
-OK_BG = QColor("#d9f5dd")
-HIGHLIGHT_TEXT = QColor("#1a1a1a")
+from . import theme
+from .highlighter import NexaHighlighter
+
+ERROR_BG = QColor(theme.ERROR_BG)
+WARN_BG = QColor(theme.WARNING_BG)
+OK_BG = QColor(theme.SUCCESS_BG)
+HIGHLIGHT_TEXT = QColor(theme.TEXT)     # coloured rows always keep dark, readable text
 
 # Qt enum attribute lookups cost ~25 µs each in PySide6. data() runs tens of thousands of times
 # when a large table is sized (the LL(1) table has 51 x 59 cells), so look them up once here.
@@ -17,10 +20,8 @@ _BACKGROUND, _FOREGROUND = Qt.BackgroundRole, Qt.ForegroundRole
 _HORIZONTAL = Qt.Horizontal
 
 
-def mono_font(size: int = 11) -> QFont:
-    f = QFontDatabase.systemFont(QFontDatabase.FixedFont)
-    f.setPointSize(size)
-    return f
+def mono_font(size: int = theme.CODE_FONT_SIZE) -> QFont:
+    return theme.code_font(size)
 
 
 class _LineNumberArea(QWidget):
@@ -38,8 +39,10 @@ class _LineNumberArea(QWidget):
 class CodeEditor(QPlainTextEdit):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFont(mono_font(12))
+        self.setObjectName("codeEditor")
+        self.setFont(mono_font(theme.EDITOR_FONT_SIZE))
         self.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.highlighter = NexaHighlighter(self.document())
         self.setTabStopDistance(self.fontMetrics().horizontalAdvance(" ") * 4)
         self._numbers = _LineNumberArea(self)
         self.blockCountChanged.connect(lambda _: self._update_margin())
@@ -66,8 +69,8 @@ class CodeEditor(QPlainTextEdit):
 
     def paint_line_numbers(self, event) -> None:
         painter = QPainter(self._numbers)
-        painter.fillRect(event.rect(), QColor("#f0f0f0"))
-        painter.setPen(QColor("#888888"))
+        painter.fillRect(event.rect(), QColor(theme.PANEL))
+        painter.setPen(QColor(theme.MUTED))
         block = self.firstVisibleBlock()
         top = round(self.blockBoundingGeometry(block).translated(self.contentOffset()).top())
         height = self.fontMetrics().height()
@@ -137,13 +140,16 @@ class SimpleTableModel(QAbstractTableModel):
 
 
 def make_table_view(stretch_last: bool = True, row_numbers: bool = False) -> QTableView:
-    view = QTableView()
-    view.setFont(mono_font(10))
+    view = QTableView()           # UI font (from the theme); code areas use mono_font()
     view.setAlternatingRowColors(True)
     view.setSelectionBehavior(QTableView.SelectRows)
     view.setEditTriggers(QTableView.NoEditTriggers)
-    view.horizontalHeader().setStretchLastSection(stretch_last)
-    view.verticalHeader().setDefaultSectionSize(22)
+    header = view.horizontalHeader()
+    header.setStretchLastSection(stretch_last)
+    head_font = QFont(header.font())
+    head_font.setWeight(QFont.DemiBold)   # set here, not in style.qss, so column_widths() measures it
+    header.setFont(head_font)
+    view.verticalHeader().setDefaultSectionSize(26)
     if not row_numbers:
         view.verticalHeader().hide()
     return view

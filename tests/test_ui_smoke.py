@@ -25,7 +25,10 @@ EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 @pytest.fixture(scope="module")
 def app():
-    return QApplication.instance() or QApplication([])
+    from nexa.ui.theme import apply_theme
+    application = QApplication.instance() or QApplication([])
+    apply_theme(application)          # test with the real look: Fusion, light palette, style.qss
+    return application
 
 
 @pytest.fixture(scope="module")

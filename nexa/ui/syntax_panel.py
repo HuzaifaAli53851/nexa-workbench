@@ -11,6 +11,7 @@ from ..grammar.grammar import EPSILON
 from ..grammar.nexa_grammar import GRAMMAR_VERSION
 from ..parsers.lr_driver import PREFER_SHIFT_NOTE
 from ..tokens import END_MARKER
+from . import theme
 from .lr_states_view import LRStatesView
 from .widgets import ERROR_BG, OK_BG, WARN_BG, SimpleTableModel, fit_columns, make_table_view, mono_font
 
@@ -66,20 +67,19 @@ class SyntaxPanel(QWidget):
         self.prefer_shift_box.setVisible(False)
         self.prefer_shift_box.toggled.connect(lambda _on: self.options_changed.emit())
         self.prefer_shift_banner = QLabel(PREFER_SHIFT_BANNER)
+        self.prefer_shift_banner.setObjectName("warningBanner")
         self.prefer_shift_banner.setWordWrap(True)
-        self.prefer_shift_banner.setStyleSheet("background: #f59e0b; color: #1f1300; font-weight: bold; "
-                                               "padding: 6px; border-radius: 3px;")
         self.prefer_shift_banner.setVisible(False)
 
         # page 0: nothing selected
         self.placeholder = QLabel("Select a parser to see its analysis")
         self.placeholder.setAlignment(Qt.AlignCenter)
-        self.placeholder.setFont(QFont(self.placeholder.font().family(), 13))
-        self.placeholder.setStyleSheet("color: #666666;")
+        self.placeholder.setObjectName("placeholder")
+        self.placeholder.setFont(theme.ui_font(13))
 
         # page 1: lexical errors block parsing
         self.lexerr_title = _big_label("Fix the lexical errors first")
-        self.lexerr_title.setStyleSheet("color: #b42318;")
+        theme.set_state(self.lexerr_title, "error")
         self.lexerr_view = make_table_view()
         self.lexerr_view.setWordWrap(True)
         self.lexerr_view.doubleClicked.connect(
@@ -111,7 +111,7 @@ class SyntaxPanel(QWidget):
     def _build_tab_widgets(self) -> None:
         g = wb.grammar()
         self.grammar_text = QTextEdit(readOnly=True)
-        self.grammar_text.setFont(mono_font(10))
+        self.grammar_text.setFont(mono_font())
         lines = [f"Nexa grammar v{GRAMMAR_VERSION}: {len(g.productions)} productions, "
                  f"{len(g.nonterminals)} non-terminals, {len(g.terminals)} terminals", ""]
         lines += [f"{p.index:>4}  {p}" for p in g.productions]
@@ -136,7 +136,6 @@ class SyntaxPanel(QWidget):
         self.trace_view = make_table_view()
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["Parse tree", "Line:Col"])
-        self.tree.setFont(mono_font(10))
         self.tree.setColumnWidth(0, 480)
 
         self.conflict_caption = _big_label(size=11)
@@ -254,10 +253,10 @@ class SyntaxPanel(QWidget):
             self.conflict_caption.setText(
                 f"{method}: {len(conflicts)} conflict(s). They are listed, not resolved: "
                 f"this method cannot parse the grammar deterministically.")
-            self.conflict_caption.setStyleSheet("color: #b42318;")
+            theme.set_state(self.conflict_caption, "error")
         else:
             self.conflict_caption.setText(f"{method}: no conflicts. The grammar is {method}.")
-            self.conflict_caption.setStyleSheet("color: #1e7b34;")
+            theme.set_state(self.conflict_caption, "ok")
         key = f"conflicts:{method}"
         if key not in self._models:   # built once per method; fit_columns caches its widths on it
             self._models[key] = SimpleTableModel(headers, rows, row_colors={i: ERROR_BG for i in range(len(rows))})
@@ -287,13 +286,13 @@ class SyntaxPanel(QWidget):
         demo = " - prefer-shift demo" if result.prefer_shift else ""
         if result.accepted:
             self.status_label.setText(f"ACCEPTED   ({method}{demo})")
-            self.status_label.setStyleSheet("color: #1e7b34;")
+            theme.set_state(self.status_label, "ok")
             self.detail_label.setText(f"{len(result.lex.tokens)} tokens, {len(parse.steps)} parser steps, "
                                       f"{parse.tree.count()} parse tree nodes.")
         else:
             e = parse.error
             self.status_label.setText(f"REJECTED   ({method}{demo})")
-            self.status_label.setStyleSheet("color: #b42318;")
+            theme.set_state(self.status_label, "error")
             self.detail_label.setText(str(e))   # e.g. "SYNTAX ERROR at line 3, column 1: ..."
         rows = [[str(s.step), s.stack if len(s.stack) <= 60 else "… " + s.stack[-58:], s.input, s.action]
                 for s in parse.steps]
@@ -312,9 +311,9 @@ class SyntaxPanel(QWidget):
             pos = f"{node.token.line}:{node.token.column}" if node.token else ""
             item = QTreeWidgetItem([node.label, pos])
             if node.token is not None:
-                item.setForeground(0, QColor("#0b5cad"))
+                item.setForeground(0, QColor(theme.PRIMARY))
             elif node.is_epsilon:
-                item.setForeground(0, QColor("#999999"))
+                item.setForeground(0, QColor(theme.MUTED))
             parent_item.addChild(item)
             for c in node.children:
                 add(item, c)

@@ -16,7 +16,6 @@ from PySide6.QtWidgets import QLabel, QProgressBar, QVBoxLayout, QWidget
 
 from .. import workbench as wb
 
-NAVY = "#1E3A8A"
 MIN_DISPLAY_MS = 1500
 FADE_MS = 400
 
@@ -34,19 +33,17 @@ class SplashScreen(QWidget):
         super().__init__(None, Qt.SplashScreen | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.setObjectName("splash")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet(f"#splash {{ background: #FFFFFF; border: 1px solid #E2E8F0; }}"
-                           f"QProgressBar {{ background: #E2E8F0; border: none; border-radius: 2px; }}"
-                           f"QProgressBar::chunk {{ background: {NAVY}; border-radius: 2px; }}")
         self.setFixedSize(520, 300)
 
         self.title = QLabel("Nexa")
         f = QFont("Segoe UI", 54)
         f.setBold(True)
         self.title.setFont(f)
-        self.title.setStyleSheet(f"color: {NAVY}; background: transparent;")
+        self.title.setObjectName("splashTitle")
         self.title.setAlignment(Qt.AlignCenter)
 
         self.bar = QProgressBar()
+        self.bar.setObjectName("splashBar")
         self.bar.setRange(0, total_steps)
         self.bar.setValue(0)
         self.bar.setTextVisible(False)

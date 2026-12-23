@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QGraphicsEllipseItem, QGraphicsItem, QGraphicsPat
 
 from .. import workbench as wb
 from ..lexer import ACCEPTING, STATE_DESCRIPTIONS, TRANSITIONS
+from . import theme
 
 R = 31  # state circle radius
 
@@ -43,10 +44,11 @@ LAYOUT: dict[str, tuple[float, float]] = {
     "SERR": (-210, 240),
 }
 
-C_IDLE_FILL, C_IDLE_LINE, C_IDLE_TEXT = QColor("#f3f3f3"), QColor("#c4c4c4"), QColor("#9a9a9a")
-C_USED_FILL, C_USED_LINE, C_USED_TEXT = QColor("#dbe8ff"), QColor("#2f6fdf"), QColor("#123a80")
-C_ERR_FILL, C_ERR_LINE = QColor("#ffcccc"), QColor("#c62828")
-C_PATH_FILL, C_PATH_LINE = QColor("#ffe0b2"), QColor("#e8590c")
+# white background, navy nodes/edges, the selected token's path in the accent colour, errors red
+C_IDLE_FILL, C_IDLE_LINE, C_IDLE_TEXT = QColor(theme.PANEL), QColor("#CBD5E1"), QColor("#94A3B8")
+C_USED_FILL, C_USED_LINE, C_USED_TEXT = QColor(theme.SELECTION), QColor(theme.PRIMARY), QColor(theme.PRIMARY)
+C_ERR_FILL, C_ERR_LINE, C_ERR_TEXT = QColor(theme.ERROR_BG), QColor(theme.ERROR), QColor("#7F1D1D")
+C_PATH_FILL, C_PATH_LINE, C_PATH_TEXT = QColor(theme.ACCENT_BG), QColor(theme.ACCENT), QColor("#9A3412")
 
 
 class StateNode(QGraphicsEllipseItem):
@@ -158,11 +160,11 @@ class DfaView(QGraphicsView):
         # Items are constructed here and passed to addItem(): with PySide6 6.12 the
         # item returned by scene.addPath() was freed twice at exit (segfault on close).
         self.start_arrow = QGraphicsPathItem(start)
-        self.start_arrow.setPen(QPen(QColor("#333333"), 2))
+        self.start_arrow.setPen(QPen(C_USED_LINE, 2))
         self.start_arrow.setToolTip("Start state")
         sc.addItem(self.start_arrow)
         self.start_head = QGraphicsPolygonItem(EdgeItem._arrow(QPointF(s0.x(), s0.y() - R), math.pi / 2))
-        self.start_head.setBrush(QBrush(QColor("#333333")))
+        self.start_head.setBrush(QBrush(C_USED_LINE))
         sc.addItem(self.start_head)
         self.start_text = QGraphicsSimpleTextItem("start")
         self.start_text.setPos(s0.x() + 6, s0.y() - R - 60)
@@ -225,9 +227,9 @@ class DfaView(QGraphicsView):
             if kind == "path":
                 err = name in self.usage.error_states and name == self.path[-1]
                 node.paint_as(C_ERR_FILL if err else C_PATH_FILL,
-                              C_ERR_LINE if err else C_PATH_LINE, QColor("black"), 3)
+                              C_ERR_LINE if err else C_PATH_LINE, C_ERR_TEXT if err else C_PATH_TEXT, 3)
             elif kind == "error":
-                node.paint_as(C_ERR_FILL, C_ERR_LINE, QColor("#7f0000"), 2.5)
+                node.paint_as(C_ERR_FILL, C_ERR_LINE, C_ERR_TEXT, 2.5)
             elif kind == "used":
                 node.paint_as(C_USED_FILL, C_USED_LINE, C_USED_TEXT, 2)
             else:
@@ -239,7 +241,7 @@ class DfaView(QGraphicsView):
                             or name in self.path)
         for key, item in self.edges.items():
             if key in path_edges:
-                item.paint_as(C_PATH_LINE, 3.2, QColor("#8a3200"))
+                item.paint_as(C_PATH_LINE, 3.2, C_PATH_TEXT)
                 item.setZValue(1.5)
             elif key in self.usage.edges:
                 item.paint_as(C_USED_LINE, 1.8, C_USED_TEXT)
@@ -262,12 +264,14 @@ class DfaView(QGraphicsView):
         if event.modifiers() & Qt.ControlModifier:
             factor = 1.15 if event.angleDelta().y() > 0 else 1 / 1.15
             self.scale(factor, factor)
+            self.user_zoomed = True          # stop auto-fitting once the user has zoomed
             event.accept()
         else:
             super().wheelEvent(event)
 
     def resizeEvent(self, event) -> None:
+        # Keep the whole DFA in view while the window is laid out (it is built hidden behind
+        # the splash screen, so the first resize is not the final size), until the user zooms.
         super().resizeEvent(event)
-        if not getattr(self, "_fitted_once", False) and self.width() > 50:
-            self._fitted_once = True
+        if not getattr(self, "user_zoomed", False) and self.width() > 50:
             self.fit()

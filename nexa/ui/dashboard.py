@@ -6,17 +6,9 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget)
 
-NAVY = QColor("#1E3A8A")
-DASHBOARD_QSS = """
-#dashboard { background: #FFFFFF; }
-#dashTitle { color: #1E3A8A; font-size: 40pt; font-weight: 700; }
-#dashSubtitle { color: #6B7280; font-size: 15pt; }
-#dashCard { background: #F7F9FC; border: 1px solid #E2E8F0; border-radius: 8px; }
-#dashCard[hover="true"] { background: #FFFFFF; border: 2px solid #1E3A8A; }
-#cardTitle { color: #1F2937; font-size: 16pt; font-weight: 600; }
-#cardText { color: #6B7280; font-size: 11pt; }
-#cardArrow { color: #1E3A8A; font-size: 16pt; }
-"""
+from . import theme
+
+NAVY = QColor(theme.PRIMARY)
 LEARN, COMPILER = "learn", "compiler"
 
 
@@ -32,7 +24,7 @@ class CardIcon(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#DBE4FF"))
+        p.setBrush(QColor(theme.SELECTION))
         p.drawRoundedRect(QRectF(0, 0, 56, 56), 12, 12)
         pen = QPen(NAVY, 2.6)
         pen.setCapStyle(Qt.RoundCap)
@@ -147,7 +139,6 @@ class DashboardPage(QWidget):
         super().__init__(parent)
         self.setObjectName("dashboard")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet(DASHBOARD_QSS)   # moves into the app stylesheet with the theme (part 4)
         self.title = QLabel("Nexa")
         self.title.setObjectName("dashTitle")
         self.title.setAlignment(Qt.AlignCenter)
