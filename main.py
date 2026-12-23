@@ -1,19 +1,22 @@
 """Launch the Nexa Compiler Workbench desktop application.
 
     python main.py
+
+A splash screen builds the grammar and every parsing table, then fades into the window.
 """
 import sys
 
 from PySide6.QtWidgets import QApplication
 
 from nexa.ui.main_window import MainWindow
+from nexa.ui.splash import StartupController
 
 
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Nexa Compiler Workbench")
-    window = MainWindow()
-    window.showMaximized()
+    startup = StartupController(MainWindow, show_window=lambda w: w.showMaximized())
+    startup.start()
     return app.exec()
 
 
