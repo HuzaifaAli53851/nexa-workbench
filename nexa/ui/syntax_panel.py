@@ -258,8 +258,10 @@ class SyntaxPanel(QWidget):
         else:
             self.conflict_caption.setText(f"{method}: no conflicts. The grammar is {method}.")
             self.conflict_caption.setStyleSheet("color: #1e7b34;")
-        self.conflict_view.setModel(SimpleTableModel(
-            headers, rows, row_colors={i: ERROR_BG for i in range(len(rows))}))
+        key = f"conflicts:{method}"
+        if key not in self._models:   # built once per method; fit_columns caches its widths on it
+            self._models[key] = SimpleTableModel(headers, rows, row_colors={i: ERROR_BG for i in range(len(rows))})
+        self.conflict_view.setModel(self._models[key])
         fit_columns(self.conflict_view)
 
     # ---------------------------------------------------------------- results

@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from nexa import workbench as wb  # noqa: E402
 from nexa.lexer import TRANSITIONS, tokenize  # noqa: E402
 from nexa.ui.dfa_view import StateNode  # noqa: E402
-from nexa.ui.main_window import MainWindow, example_files  # noqa: E402
+from nexa.ui.main_window import DEFAULT_SOURCE, MainWindow, example_files  # noqa: E402
 from nexa.ui.syntax_panel import PREFER_SHIFT_BANNER  # noqa: E402
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -28,12 +28,65 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
-@pytest.fixture
-def win(app):
+@pytest.fixture(scope="module")
+def shared_window(app):
+    """One MainWindow per module: building it is the slow part. `win` resets it before each test."""
     w = MainWindow()
     yield w
     w.close()
     w.deleteLater()
+
+
+def reset_window(w: MainWindow) -> MainWindow:
+    """Put a used window back into the state a fresh MainWindow() starts in."""
+    w._debounce.stop()
+    w.syntax.prefer_shift_box.setChecked(False)
+    w.syntax.parser_box.setCurrentIndex(0)            # placeholder, no parser tabs
+    w.syntax.states_view.search.setText("")
+    w.lexical.only_used_box.setChecked(False)
+    w.current_file = None
+    w.editor.setPlainText(DEFAULT_SOURCE)
+    w.editor.document().setModified(False)            # or load_file() would ask "Discard changes?"
+    w.example_box.setCurrentIndex(0)
+    w._update_title()
+    w.refresh()
+    w.lexical.tokens_view.clearSelection()            # refresh() already cleared the DFA path
+    return w
+
+
+@pytest.fixture
+def win(shared_window):
+    return reset_window(shared_window)
+
+
+def window_state(w: MainWindow) -> dict:
+    return {
+        "method": w.syntax.method, "stack": w.syntax.stack.currentIndex(), "tabs": w.syntax.tab_titles(),
+        "prefer_shift": (w.syntax.prefer_shift_box.isChecked(), w.syntax.prefer_shift_box.isHidden(),
+                         w.syntax.prefer_shift_banner.isHidden()),
+        "source": w.editor.toPlainText(), "modified": w.editor.document().isModified(),
+        "file": w.current_file, "example": w.example_box.currentIndex(), "title": w.windowTitle(),
+        "tokens": w.lexical.tokens_view.model().rowCount(), "only_used": w.lexical.only_used_box.isChecked(),
+        "dfa_path": list(w.lexical.dfa.path), "path_label": w.lexical.path_label.text(),
+        "debounce": w._debounce.isActive(),
+    }
+
+
+def test_reset_window_matches_fresh_window(shared_window):
+    """Guards the shared-window fixture: a used-then-reset window must equal a new one."""
+    w = shared_window
+    w.load_file(EXAMPLES / "02_condition.nx")
+    select_parser(w, "LR(0)")
+    w.syntax.prefer_shift_box.setChecked(True)
+    w.lexical.only_used_box.setChecked(True)
+    w.editor.setPlainText("BEGIN #")
+    reset_window(w)
+    fresh = MainWindow()
+    try:
+        assert window_state(w) == window_state(fresh)
+    finally:
+        fresh.close()
+        fresh.deleteLater()
 
 
 def select_parser(win, method):

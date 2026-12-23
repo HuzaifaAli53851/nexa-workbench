@@ -8,6 +8,8 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QListWidget, QLis
 from .. import workbench as wb
 from .widgets import mono_font
 
+_USER_ROLE = Qt.UserRole   # PySide6 enum lookups are slow; CLR(1) has 813 list items
+
 
 class LRStatesView(QWidget):
     def __init__(self, parent=None):
@@ -61,7 +63,10 @@ class LRStatesView(QWidget):
         return box
 
     def set_method(self, method: str) -> None:
-        self.infos = wb.lr_states(method)
+        infos = wb.lr_states(method)
+        if infos is self.infos and self.state_list.count():
+            return   # same method shown again: the list and the selection are still valid
+        self.infos = infos
         self._search_text = [i.text().lower() for i in self.infos]
         self._filter(self.search.text())
 
@@ -75,7 +80,7 @@ class LRStatesView(QWidget):
             item = QListWidgetItem(f"I{info.index}")
             item.setToolTip(f"I{info.index}: {len(info.kernel)} kernel item(s), {len(info.closure)} "
                             f"closure item(s), {len(info.transitions)} transition(s)")
-            item.setData(Qt.UserRole, info.index)
+            item.setData(_USER_ROLE, info.index)
             self.state_list.addItem(item)
         self.count_label.setText(f"showing {self.state_list.count()} of {len(self.infos)} states")
         if self.state_list.count():
@@ -87,26 +92,26 @@ class LRStatesView(QWidget):
     def _show_state(self, item, _prev=None) -> None:
         if item is None:
             return
-        info = self.infos[item.data(Qt.UserRole)]
+        info = self.infos[item.data(_USER_ROLE)]
         lines = [f"I{info.index}   ({len(info.kernel)} kernel, {len(info.closure)} closure items)", ""]
         lines += [f"    {i}" for i in info.kernel] + [f"  + {i}" for i in info.closure]
         self.items_text.setPlainText("\n".join(lines))
         self.trans_list.clear()
         for sym, tgt in info.transitions:
             t = QListWidgetItem(f"on {sym:<18} goto I{tgt}")
-            t.setData(Qt.UserRole, tgt)
+            t.setData(_USER_ROLE, tgt)
             self.trans_list.addItem(t)
         if not info.transitions:
             self.trans_list.addItem("(no transitions: only reduce / accept items)")
 
     def select_state(self, index: int) -> None:
         for row in range(self.state_list.count()):
-            if self.state_list.item(row).data(Qt.UserRole) == index:
+            if self.state_list.item(row).data(_USER_ROLE) == index:
                 self.state_list.setCurrentRow(row)
                 return
         self.search.setText(f"I{index}")   # not in the filtered list: show it alone
 
     def _follow(self, item) -> None:
-        tgt = item.data(Qt.UserRole)
+        tgt = item.data(_USER_ROLE)
         if tgt is not None:
             self.select_state(tgt)

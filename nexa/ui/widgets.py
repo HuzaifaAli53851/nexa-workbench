@@ -10,6 +10,12 @@ WARN_BG = QColor("#fff1c2")
 OK_BG = QColor("#d9f5dd")
 HIGHLIGHT_TEXT = QColor("#1a1a1a")
 
+# Qt enum attribute lookups cost ~25 µs each in PySide6. data() runs tens of thousands of times
+# when a large table is sized (the LL(1) table has 51 x 59 cells), so look them up once here.
+_DISPLAY, _TOOLTIP = Qt.DisplayRole, Qt.ToolTipRole
+_BACKGROUND, _FOREGROUND = Qt.BackgroundRole, Qt.ForegroundRole
+_HORIZONTAL = Qt.Horizontal
+
 
 def mono_font(size: int = 11) -> QFont:
     f = QFontDatabase.systemFont(QFontDatabase.FixedFont)
@@ -110,22 +116,22 @@ class SimpleTableModel(QAbstractTableModel):
     def columnCount(self, parent=QModelIndex()):
         return 0 if parent.isValid() else len(self.headers)
 
-    def data(self, index, role=Qt.DisplayRole):
+    def data(self, index, role=_DISPLAY):
         if not index.isValid():
             return None
         r, c = index.row(), index.column()
-        if role in (Qt.DisplayRole, Qt.ToolTipRole):
+        if role == _DISPLAY or role == _TOOLTIP:
             return self.rows[r][c]
-        if role == Qt.BackgroundRole:
+        if role == _BACKGROUND:
             return self.cell_colors.get((r, c)) or self.row_colors.get(r)
-        if role == Qt.ForegroundRole and (self.cell_colors.get((r, c)) or self.row_colors.get(r)):
+        if role == _FOREGROUND and (self.cell_colors.get((r, c)) or self.row_colors.get(r)):
             return HIGHLIGHT_TEXT   # light highlight colours need dark text in the dark theme
         return None
 
-    def headerData(self, section, orientation, role=Qt.DisplayRole):
-        if role != Qt.DisplayRole:
+    def headerData(self, section, orientation, role=_DISPLAY):
+        if role != _DISPLAY:
             return None
-        if orientation == Qt.Horizontal:
+        if orientation == _HORIZONTAL:
             return self.headers[section]
         return self.row_headers[section] if self.row_headers else str(section + 1)
 
@@ -150,10 +156,13 @@ def fit_columns(view: QTableView, max_rows_sampled: int = 200) -> None:
     model = view.model()
     if model is None:
         return
-    if model.rowCount() <= max_rows_sampled:
-        view.resizeColumnsToContents()
-        for c in range(model.columnCount()):
-            view.setColumnWidth(c, min(view.columnWidth(c), 420))
-    else:
-        for c in range(model.columnCount()):
-            view.setColumnWidth(c, 72)
+    widths = getattr(model, "fitted_widths", None)   # cached: the same model is shown again and again
+    if widths is None:
+        if model.rowCount() <= max_rows_sampled:
+            view.resizeColumnsToContents()
+            widths = [min(view.columnWidth(c), 420) for c in range(model.columnCount())]
+        else:
+            widths = [72] * model.columnCount()
+        model.fitted_widths = widths
+    for c, w in enumerate(widths):
+        view.setColumnWidth(c, w)
