@@ -10,11 +10,13 @@ Examples
   python -m nexa table              # LL(1) predictive table (non-empty cells)
   python -m nexa states --parser "SLR(1)" [--state N] [--find TEXT]   # LR item sets + transitions
   python -m nexa dfa [examples/01_basic.nx]               # lexer DFA edges (+ path per lexeme)
+  python -m nexa lr0-report [--out FILE]   # LR(0) prefer-shift experiment -> docs/LR0_PREFER_SHIFT_RESULTS.md
 """
 from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from . import workbench as wb
 from .grammar.grammar import EPSILON
@@ -167,6 +169,25 @@ def cmd_dfa(args) -> int:
     return 0
 
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def cmd_lr0_report(args) -> int:
+    paths = sorted((PROJECT_ROOT / "examples").glob("*.nx"))
+    rows = wb.lr0_prefer_shift_report(paths)
+    _hr("LR(0) WITH PREFER-SHIFT (NOT A REAL LR(0) PARSE)")
+    print(f"  {'EXAMPLE':<24}{'ACCEPTED':<10}{'SAME TREE AS LL(1)':<20}{'RESOLVED':>9}{'STEPS':>7}  ERROR")
+    for r in rows:
+        print(f"  {r.example:<24}{'yes' if r.accepted else 'no':<10}{'yes' if r.same_tree_as_ll1 else 'no':<20}"
+              f"{r.resolved:>9}{r.steps:>7}  {r.error}")
+    print(f"\n  {sum(r.accepted for r in rows)}/{len(rows)} accepted, "
+          f"{sum(r.same_tree_as_ll1 for r in rows)}/{len(rows)} with a tree identical to LL(1)")
+    out = Path(args.out) if args.out else PROJECT_ROOT / "docs" / "LR0_PREFER_SHIFT_RESULTS.md"
+    out.write_text(wb.lr0_prefer_shift_markdown(rows), encoding="utf-8")
+    print(f"  written to {out}")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="nexa", description="Nexa compiler workbench (terminal mode)")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -194,6 +215,9 @@ def main(argv=None) -> int:
     d = sub.add_parser("dfa", help="lexer DFA edges, and the path of every lexeme of a file")
     d.add_argument("file", nargs="?")
     d.set_defaults(func=cmd_dfa)
+    lr0 = sub.add_parser("lr0-report", help="LR(0) prefer-shift experiment on every example; writes a Markdown report")
+    lr0.add_argument("--out", help="output file (default: docs/LR0_PREFER_SHIFT_RESULTS.md)")
+    lr0.set_defaults(func=cmd_lr0_report)
     args = ap.parse_args(argv)
     if getattr(args, "prefer_shift", False) and args.parser != wb.PREFER_SHIFT_METHOD:
         ap.error(f'--prefer-shift is only valid with --parser "{wb.PREFER_SHIFT_METHOD}"')
