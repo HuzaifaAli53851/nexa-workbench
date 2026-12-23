@@ -38,7 +38,7 @@ nexa/parsers/hints.py        shared syntax-error hints
 nexa/parse_tree.py           ParseNode shared by all parsers
 nexa/workbench.py            pipeline used by both CLI and GUI
 nexa/__main__.py             CLI: run | tokens | grammar | table | states | dfa | lr0-report
-nexa/ui/                     PySide6 window + widgets
+nexa/ui/                     PySide6 pages (splash, dashboard, guide, compiler), theme.py + style.qss, highlighter
 examples/*.nx                valid programs; examples/invalid/*.nx must be rejected
 tests/                       pytest
 ```
