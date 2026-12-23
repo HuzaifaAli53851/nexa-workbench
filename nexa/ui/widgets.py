@@ -149,8 +149,29 @@ def make_table_view(stretch_last: bool = True, row_numbers: bool = False) -> QTa
     return view
 
 
+CELL_PADDING = 24      # room for the style's cell margins (windows11 draws wider ones than Fusion)
+MAX_COLUMN_WIDTH = 420
+
+
+def column_widths(view: QTableView, model: "SimpleTableModel") -> list[int]:
+    """Width of each column = its widest header or cell text, in the view's own font, plus padding.
+
+    Measured directly with QFontMetrics instead of resizeColumnsToContents(): that is ~50x faster
+    (it runs on every keystroke for the tokens table) and it never elides text, because the
+    padding does not depend on what the current style reports as its cell margin."""
+    cell_fm = view.fontMetrics()
+    head_fm = view.horizontalHeader().fontMetrics()
+    widths = []
+    for c, title in enumerate(model.headers):
+        need = head_fm.horizontalAdvance(title)
+        for row in model.rows:
+            need = max(need, cell_fm.horizontalAdvance(row[c]))
+        widths.append(min(need + CELL_PADDING, MAX_COLUMN_WIDTH))
+    return widths
+
+
 def fit_columns(view: QTableView, max_rows_sampled: int = 200) -> None:
-    """resizeColumnsToContents but cheap on big tables."""
+    """Size columns to their contents; big tables (ACTION/GOTO) get a fixed narrow width."""
     header = view.horizontalHeader()
     header.setSectionResizeMode(QHeaderView.Interactive)
     model = view.model()
@@ -159,8 +180,7 @@ def fit_columns(view: QTableView, max_rows_sampled: int = 200) -> None:
     widths = getattr(model, "fitted_widths", None)   # cached: the same model is shown again and again
     if widths is None:
         if model.rowCount() <= max_rows_sampled:
-            view.resizeColumnsToContents()
-            widths = [min(view.columnWidth(c), 420) for c in range(model.columnCount())]
+            widths = column_widths(view, model)
         else:
             widths = [72] * model.columnCount()
         model.fitted_widths = widths

@@ -95,6 +95,54 @@ def run(source: str, method: str = "LL(1)", prefer_shift: bool = False) -> RunRe
 
 
 # ---------------------------------------------------------------------------
+# Token stream text: <ID, student_marks> <ASSIGN, :=> ...  (GUI "Stream view", `tokens --stream`)
+# ---------------------------------------------------------------------------
+def token_pair(tok) -> str:
+    """One token in textbook form: <TYPE, lexeme>; end of input is <EOF>."""
+    return "<EOF>" if tok.type == "EOF" else f"<{tok.type}, {tok.lexeme}>"
+
+
+@dataclass
+class StreamSpan:
+    row: int          # 0-based row of the stream text
+    start: int        # column where "<TYPE, lexeme>" starts in that row
+    end: int          # column just after it
+    token_index: int  # index into the token list
+
+
+def token_stream_lines(tokens) -> list[tuple[int, str]]:
+    """Tokens grouped by source line: [(line, "<NUM, NUM> <ID, marks> ..."), ...]."""
+    lines: list[tuple[int, list[str]]] = []
+    for t in tokens:
+        if not lines or lines[-1][0] != t.line:
+            lines.append((t.line, []))
+        lines[-1][1].append(token_pair(t))
+    return [(n, " ".join(parts)) for n, parts in lines]
+
+
+def token_stream_layout(tokens) -> tuple[str, list[StreamSpan]]:
+    """The whole stream, one source line per row ("  3 | <NUM, NUM> <ID, marks> ..."),
+    plus where each token sits in it (so a click in the GUI can find the token)."""
+    w = len(str(tokens[-1].line)) if tokens else 1
+    rows: list[str] = []
+    spans: list[StreamSpan] = []
+    line = None
+    for i, t in enumerate(tokens):
+        if t.line != line:
+            line = t.line
+            rows.append(f"{line:>{w}} |")
+        pair = token_pair(t)
+        start = len(rows[-1]) + 1
+        rows[-1] += " " + pair
+        spans.append(StreamSpan(len(rows) - 1, start, start + len(pair), i))
+    return "\n".join(rows), spans
+
+
+def token_stream_text(tokens) -> str:
+    return token_stream_layout(tokens)[0]
+
+
+# ---------------------------------------------------------------------------
 # Lexer DFA as a graph (used by the GUI diagram and `python -m nexa dfa`)
 # ---------------------------------------------------------------------------
 _CLASS_SYMBOLS = {"dquote": '"', "squote": "'", "backslash": "\\", "dot": ".", "colon": ":",

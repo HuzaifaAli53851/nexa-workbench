@@ -44,6 +44,7 @@ def reset_window(w: MainWindow) -> MainWindow:
     w.syntax.parser_box.setCurrentIndex(0)            # placeholder, no parser tabs
     w.syntax.states_view.search.setText("")
     w.lexical.only_used_box.setChecked(False)
+    w.lexical.set_token_view("Table view")
     w.current_file = None
     w.editor.setPlainText(DEFAULT_SOURCE)
     w.editor.document().setModified(False)            # or load_file() would ask "Discard changes?"
@@ -67,6 +68,7 @@ def window_state(w: MainWindow) -> dict:
         "source": w.editor.toPlainText(), "modified": w.editor.document().isModified(),
         "file": w.current_file, "example": w.example_box.currentIndex(), "title": w.windowTitle(),
         "tokens": w.lexical.tokens_view.model().rowCount(), "only_used": w.lexical.only_used_box.isChecked(),
+        "token_view": w.lexical.token_view_mode, "stream": w.lexical.stream_text(),
         "dfa_path": list(w.lexical.dfa.path), "path_label": w.lexical.path_label.text(),
         "debounce": w._debounce.isActive(),
     }
@@ -79,6 +81,7 @@ def test_reset_window_matches_fresh_window(shared_window):
     select_parser(w, "LR(0)")
     w.syntax.prefer_shift_box.setChecked(True)
     w.lexical.only_used_box.setChecked(True)
+    w.lexical.view_buttons.button(1).click()
     w.editor.setPlainText("BEGIN #")
     reset_window(w)
     fresh = MainWindow()
@@ -287,3 +290,54 @@ def test_window_closes_without_crash(tmp_path):
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(root))
     proc = subprocess.run([sys.executable, str(script)], cwd=root, env=env, timeout=120)
     assert proc.returncode == 0
+
+
+# ------------------------------------------------------------------ tokens panel
+@pytest.mark.parametrize("path", example_files(), ids=lambda p: p.name)
+def test_token_columns_are_not_cut_off(win, path):
+    """Every column except the stretched last one is wider than its longest text."""
+    win.load_file(path)
+    view = win.lexical.tokens_view
+    model, cell_fm = view.model(), view.fontMetrics()
+    head_fm = view.horizontalHeader().fontMetrics()
+    for c, title in enumerate(model.headers[:-1]):
+        need = max([head_fm.horizontalAdvance(title)] + [cell_fm.horizontalAdvance(r[c]) for r in model.rows])
+        assert view.columnWidth(c) >= need + 16, (title, view.columnWidth(c), need)
+
+
+def test_token_view_toggle_and_stream(win):
+    lex = win.lexical
+    assert lex.token_view_mode == "Table view"
+    assert [b.text() for b in lex.view_buttons.buttons()] == ["Table view", "Stream view"]
+    win.load_file(EXAMPLES / "01_basic.nx")
+    lex.view_buttons.button(1).click()
+    assert lex.token_view_mode == "Stream view" and lex.token_stack.currentWidget() is lex.stream_view
+    assert lex.stream_text() == wb.token_stream_text(lex.lex.tokens)
+    assert "3 | <NUM, NUM> <ID, age> <ASSIGN, :=> <INT_LIT, 20> <TERMINATOR, />" in lex.stream_text()
+    lex.view_buttons.button(0).click()
+    assert lex.token_stack.currentWidget() is lex.tokens_view
+
+
+def test_stream_view_updates_live_and_keeps_pairs_together(win):
+    win.lexical.set_token_view("Stream view")
+    win.editor.setPlainText('BEGIN\nTEXT student_marks := "a b"/\nFINISH')
+    win.refresh()
+    text = win.lexical.stream_text()
+    assert '2 | <TEXT, TEXT> <ID, student_marks> <ASSIGN, :=> <STR_LIT, "a b"> <TERMINATOR, />' in text
+    shown = win.lexical.stream_view.document().toRawText()   # toPlainText() turns NBSP into spaces
+    assert '<STR_LIT,\u00a0"a\u00a0b">' in shown          # wrapping never splits a pair
+    assert win.lexical.token_view_mode == "Stream view"     # the chosen view survives a refresh
+
+
+def test_click_in_stream_shows_dfa_path(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    lex = win.lexical
+    lex.set_token_view("Stream view")
+    span = next(s for s in wb.token_stream_layout(lex.lex.tokens)[1]
+                if lex.lex.tokens[s.token_index].lexeme == "age")
+    cur = lex.stream_view.textCursor()
+    block = lex.stream_view.document().findBlockByNumber(span.row)
+    cur.setPosition(block.position() + span.start + 2)
+    lex.stream_view.setTextCursor(cur)
+    assert lex.dfa.path == ["S0", "SID", "SID", "SID"]
+    assert lex.path_label.text() == "age: S0 -> SID x3 -> accept ID"

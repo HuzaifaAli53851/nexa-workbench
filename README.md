@@ -16,6 +16,10 @@ python -m nexa run examples/01_basic.nx              # terminal demo: tokens, LL
 python -m nexa run examples/invalid/missing_terminator.nx
 python -m nexa grammar                                # grammar, FIRST/FOLLOW, 5-method compatibility
 python -m nexa table                                  # LL(1) predictive table
+python -m nexa run examples/02_condition.nx --parser "LALR(1)"   # any of LL(1), LR(0), SLR(1), CLR(1), LALR(1)
+python -m nexa tokens examples/01_basic.nx --stream   # token stream: <ID, age> <ASSIGN, :=> ...
+python -m nexa states --parser "CLR(1)" --state 12    # one LR item set with its transitions
+python -m nexa lr0-report                             # LR(0) prefer-shift experiment -> docs/LR0_PREFER_SHIFT_RESULTS.md
 python main.py                                        # desktop workbench (F5 = run)
 ```
 

@@ -6,6 +6,7 @@ Examples
   python -m nexa run examples/01_basic.nx --parser "SLR(1)"   # any of the 5 methods
   python -m nexa run examples/01_basic.nx --parser "LR(0)" --prefer-shift   # LR(0) demo only
   python -m nexa tokens examples/05_loops.nx
+  python -m nexa tokens examples/05_loops.nx --stream   # <ID, marks> <ASSIGN, :=> ... per line
   python -m nexa grammar            # grammar, FIRST/FOLLOW, compatibility report
   python -m nexa table              # LL(1) predictive table (non-empty cells)
   python -m nexa states --parser "SLR(1)" [--state N] [--find TEXT]   # LR item sets + transitions
@@ -35,10 +36,14 @@ def _read(path: str) -> str:
 
 def cmd_tokens(args) -> int:
     lex = tokenize(_read(args.file))
-    _hr("TOKENS")
-    print(f"{'LINE:COL':<10}{'CATEGORY':<16}{'TYPE':<20}LEXEME")
-    for t in lex.tokens:
-        print(f"{f'{t.line}:{t.column}':<10}{t.category:<16}{t.type:<20}{t.lexeme}")
+    if args.stream:
+        _hr("TOKEN STREAM  (line | <TYPE, lexeme> ...)")
+        print(wb.token_stream_text(lex.tokens))
+    else:
+        _hr("TOKENS")
+        print(f"{'LINE:COL':<10}{'CATEGORY':<16}{'TYPE':<20}LEXEME")
+        for t in lex.tokens:
+            print(f"{f'{t.line}:{t.column}':<10}{t.category:<16}{t.type:<20}{t.lexeme}")
     for e in lex.errors:
         print(e)
     return 0 if lex.ok else 1
@@ -201,6 +206,7 @@ def main(argv=None) -> int:
     r.set_defaults(func=cmd_run)
     t = sub.add_parser("tokens", help="show the token stream only")
     t.add_argument("file")
+    t.add_argument("--stream", action="store_true", help="print <TYPE, lexeme> pairs grouped by source line")
     t.set_defaults(func=cmd_tokens)
     g = sub.add_parser("grammar", help="grammar, FIRST/FOLLOW and parser compatibility")
     g.add_argument("--all", action="store_true", help="list every conflict")

@@ -3,16 +3,18 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QPushButton, QSplitter,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton,
+                               QSplitter, QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import workbench as wb
 from ..lexer import LexResult, TokenTrace
 from .dfa_view import DfaView
-from .widgets import ERROR_BG, SimpleTableModel, fit_columns, make_table_view
+from .widgets import ERROR_BG, SimpleTableModel, fit_columns, make_table_view, mono_font
 
 TOKEN_HEADERS = ["#", "Line:Col", "Category", "Token type", "Lexeme"]
 ERROR_HEADERS = ["Phase", "Line", "Col", "Message"]
+TABLE_VIEW, STREAM_VIEW = "Table view", "Stream view"
+NBSP = "\u00a0"   # keeps "<STR_LIT, "a b">" on one line when the stream view wraps
 
 
 def _section(title: str) -> QLabel:
@@ -37,14 +39,34 @@ class LexicalPanel(QWidget):
         tf.setBold(True)
         title.setFont(tf)
 
-        # a) tokens
+        # a) tokens: a table, or the textbook stream  <ID, marks> <ASSIGN, :=> ...
         self.tokens_view = make_table_view()
         self.tokens_caption = _section("Tokens")
+        self.stream_view = QPlainTextEdit(readOnly=True)
+        self.stream_view.setFont(mono_font(10))
+        self.stream_view.setToolTip("One source line per row: <TOKEN TYPE, lexeme>. "
+                                    "Click a token to see its DFA path.")
+        self.stream_view.cursorPositionChanged.connect(self._stream_clicked)
+        self._stream_spans: list[wb.StreamSpan] = []
+        self.token_stack = QStackedWidget()
+        self.token_stack.addWidget(self.tokens_view)
+        self.token_stack.addWidget(self.stream_view)
+        self.view_buttons = QButtonGroup(self)
+        tok_bar = QHBoxLayout()
+        tok_bar.addWidget(self.tokens_caption)
+        tok_bar.addStretch(1)
+        for i, name in enumerate((TABLE_VIEW, STREAM_VIEW)):
+            b = QPushButton(name)
+            b.setCheckable(True)
+            b.setChecked(i == 0)
+            self.view_buttons.addButton(b, i)
+            tok_bar.addWidget(b)
+        self.view_buttons.idClicked.connect(self.token_stack.setCurrentIndex)
         tok_box = QWidget()
         tl = QVBoxLayout(tok_box)
         tl.setContentsMargins(0, 0, 0, 0)
-        tl.addWidget(self.tokens_caption)
-        tl.addWidget(self.tokens_view)
+        tl.addLayout(tok_bar)
+        tl.addWidget(self.token_stack)
 
         # b) errors
         self.errors_status = QLabel()
@@ -109,6 +131,10 @@ class LexicalPanel(QWidget):
         fit_columns(self.tokens_view)
         self.tokens_view.selectionModel().currentRowChanged.connect(self._token_picked)
         self.tokens_caption.setText(f"Tokens  ({len(lex.tokens)}, including EOF)")
+        text, self._stream_spans = wb.token_stream_layout(lex.tokens)
+        self.stream_view.blockSignals(True)
+        self.stream_view.setPlainText(_keep_pairs_together(text, self._stream_spans))
+        self.stream_view.blockSignals(False)
 
         erows = [[d.phase, str(d.line), str(d.column), d.message] for d in lex.errors]
         self.errors_view.setModel(SimpleTableModel(
@@ -144,6 +170,28 @@ class LexicalPanel(QWidget):
         self.show_trace(self._trace_at.get((tok.line, tok.column)),
                         "EOF: produced at the end of input (no DFA path).")
 
+    @property
+    def token_view_mode(self) -> str:
+        return (TABLE_VIEW, STREAM_VIEW)[self.token_stack.currentIndex()]
+
+    def set_token_view(self, mode: str) -> None:
+        i = (TABLE_VIEW, STREAM_VIEW).index(mode)
+        self.view_buttons.button(i).setChecked(True)
+        self.token_stack.setCurrentIndex(i)
+
+    def stream_text(self) -> str:
+        """The stream exactly as shown, with ordinary spaces."""
+        return self.stream_view.toPlainText().replace(NBSP, " ")
+
+    def _stream_clicked(self) -> None:
+        cur = self.stream_view.textCursor()
+        row, col = cur.blockNumber(), cur.positionInBlock()
+        for sp in self._stream_spans:
+            if sp.row == row and sp.start <= col <= sp.end:
+                # select the same token in the (hidden) table: that shows its DFA path
+                self.tokens_view.setCurrentIndex(self.tokens_view.model().index(sp.token_index, 0))
+                return
+
     def _error_picked(self, current, _previous=None) -> None:
         if self.lex is None or not current.isValid():
             return
@@ -158,3 +206,14 @@ class LexicalPanel(QWidget):
     def _only_used(self, on: bool) -> None:
         self.dfa.set_only_used(on)
         self.dfa.fit()
+
+
+def _keep_pairs_together(text: str, spans) -> str:
+    """Replace the spaces inside each <TYPE, lexeme> with non-breaking ones (1 char for 1 char)."""
+    rows = text.split("\n")
+    chars = [list(r) for r in rows]
+    for sp in spans:
+        for i in range(sp.start, sp.end):
+            if chars[sp.row][i] == " ":
+                chars[sp.row][i] = NBSP
+    return "\n".join("".join(c) for c in chars)

@@ -37,7 +37,7 @@ nexa/parsers/lr_driver.py    shift-reduce driver for all four LR tables         
 nexa/parsers/hints.py        shared syntax-error hints
 nexa/parse_tree.py           ParseNode shared by all parsers
 nexa/workbench.py            pipeline used by both CLI and GUI
-nexa/__main__.py             CLI: run | tokens | grammar | table
+nexa/__main__.py             CLI: run | tokens | grammar | table | states | dfa | lr0-report
 nexa/ui/                     PySide6 window + widgets
 examples/*.nx                valid programs; examples/invalid/*.nx must be rejected
 tests/                       pytest

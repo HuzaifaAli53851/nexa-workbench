@@ -55,3 +55,53 @@ def test_cli_states_and_dfa(capsys):
     assert main(["dfa", "examples/invalid/lexical_errors.nx"]) == 0
     out = capsys.readouterr().out
     assert "stuck in SBADNUM (LEXICAL error)" in out and "error states: SBADNUM, SDOT, SERR, SSTR" in out
+
+
+# ------------------------------------------------------------- token stream
+BASIC = """BEGIN
+NUM student_marks := 85/
+TEXT s := "a b"/
+FINISH"""
+
+
+def test_token_pair_format():
+    toks = tokenize(BASIC).tokens
+    assert [wb.token_pair(t) for t in toks[:6]] == [
+        "<BEGIN, BEGIN>", "<NUM, NUM>", "<ID, student_marks>", "<ASSIGN, :=>", "<INT_LIT, 85>", "<TERMINATOR, />"]
+    assert wb.token_pair(toks[-1]) == "<EOF>"
+
+
+def test_token_stream_text_one_row_per_source_line():
+    assert wb.token_stream_text(tokenize(BASIC).tokens).split("\n") == [
+        "1 | <BEGIN, BEGIN>",
+        "2 | <NUM, NUM> <ID, student_marks> <ASSIGN, :=> <INT_LIT, 85> <TERMINATOR, />",
+        '3 | <TEXT, TEXT> <ID, s> <ASSIGN, :=> <STR_LIT, "a b"> <TERMINATOR, />',
+        "4 | <FINISH, FINISH> <EOF>",       # no newline after FINISH, so EOF is on line 4
+    ]
+    assert wb.token_stream_text(tokenize(BASIC + "\n").tokens).split("\n")[-1] == "5 | <EOF>"
+
+
+def test_token_stream_spans_point_at_each_token():
+    for path in ["examples/03_array_function.nx", "examples/05_loops.nx"]:
+        toks = tokenize(open(path, encoding="utf-8").read()).tokens
+        text, spans = wb.token_stream_layout(toks)
+        rows = text.split("\n")
+        assert [s.token_index for s in spans] == list(range(len(toks)))
+        for s in spans:
+            assert rows[s.row][s.start:s.end] == wb.token_pair(toks[s.token_index])
+        # line numbers are right-aligned to the widest one, so the pairs line up
+        assert len({r.index("|") for r in rows}) == 1
+
+
+def test_cli_tokens_stream(capsys):
+    assert main(["tokens", "examples/01_basic.nx", "--stream"]) == 0
+    out = capsys.readouterr().out
+    assert "3 | <NUM, NUM> <ID, age> <ASSIGN, :=> <INT_LIT, 20> <TERMINATOR, />" in out
+    assert "<ID, student_name>" in out and "<EOF>" in out
+    assert "CATEGORY" not in out                        # stream mode replaces the table
+
+
+def test_cli_tokens_stream_with_lexical_errors(capsys):
+    assert main(["tokens", "examples/invalid/lexical_errors.nx", "--stream"]) == 1
+    out = capsys.readouterr().out
+    assert "<ID, a>" in out and "LEXICAL ERROR at line 2, column 10" in out
