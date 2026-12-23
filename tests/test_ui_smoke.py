@@ -1,0 +1,236 @@
+"""GUI smoke tests: the window follows the instructor's flow.
+
+Runs headless (QT_QPA_PLATFORM=offscreen). Skipped when PySide6 is not installed.
+"""
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from pathlib import Path  # noqa: E402
+
+import pytest  # noqa: E402
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from nexa import workbench as wb  # noqa: E402
+from nexa.lexer import TRANSITIONS, tokenize  # noqa: E402
+from nexa.ui.dfa_view import StateNode  # noqa: E402
+from nexa.ui.main_window import MainWindow, example_files  # noqa: E402
+from nexa.ui.syntax_panel import PREFER_SHIFT_BANNER  # noqa: E402
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def win(app):
+    w = MainWindow()
+    yield w
+    w.close()
+    w.deleteLater()
+
+
+def select_parser(win, method):
+    win.syntax.parser_box.setCurrentText(method)   # emits method_changed -> refresh
+
+
+def test_window_builds_with_placeholder(win):
+    assert win.syntax.method is None
+    assert win.syntax.stack.currentIndex() == 0
+    assert win.syntax.placeholder.text() == "Select a parser to see its analysis"
+    assert win.syntax.tabs.count() == 0      # no parser tabs before a parser is chosen
+    assert win.lexical.tokens_view.model().rowCount() > 0   # tokens are live from the start
+
+
+@pytest.mark.parametrize("path", example_files(), ids=lambda p: p.name)
+def test_each_example_fills_tokens_table(win, path):
+    win.load_file(path)
+    expected = len(tokenize(path.read_text(encoding="utf-8")).tokens)
+    assert win.lexical.tokens_view.model().rowCount() == expected
+
+
+def test_sample_combo_lists_every_example(win):
+    labels = [win.example_box.itemText(i) for i in range(win.example_box.count())]
+    assert len(labels) == 1 + len(example_files())
+    assert "invalid/lexical_errors.nx" in labels
+
+
+def test_typing_invalid_text_shows_lexical_error(win):
+    win.editor.setPlainText("BEGIN #")
+    assert win._debounce.isActive()           # typing only schedules a refresh ...
+    win.refresh()                             # ... which we trigger directly instead of waiting
+    assert not win._debounce.isActive()
+    errs = win.lexical.lex.errors
+    assert len(errs) == 1 and errs[0].phase == "LEXICAL" and (errs[0].line, errs[0].column) == (1, 7)
+    assert win.lexical.errors_view.model().rowCount() == 1
+    assert "1 lexical error" in win.lexical.errors_status.text()
+    assert win.lexical.dfa.node_color("SERR") == "error"
+
+
+def test_clean_code_says_no_lexical_errors(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    assert win.lexical.errors_status.text() == "No lexical errors"
+
+
+def test_ll1_accepts_basic_example(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    select_parser(win, "LL(1)")
+    assert win.syntax.stack.currentIndex() == 2
+    assert win.syntax.status_label.text().startswith("ACCEPTED")
+    assert win.syntax.tab_titles() == ["Grammar", "FIRST / FOLLOW", "LL(1) Parsing Table",
+                                       "Stack Trace", "Parse Tree", "Conflicts (0)"]
+    assert win.syntax.trace_view.model().rows[-1][3] == "Accept"
+    assert win.syntax.tree.topLevelItemCount() == 1
+
+
+def test_ll1_reparses_on_edit(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    select_parser(win, "LL(1)")
+    win.editor.setPlainText(win.editor.toPlainText().replace("20/", "20"))   # drop a terminator
+    win.refresh()
+    assert win.syntax.status_label.text().startswith("REJECTED")
+    assert "SYNTAX ERROR at line" in win.syntax.detail_label.text()
+
+
+def test_lexical_errors_block_parsing(win):
+    win.load_file(EXAMPLES / "invalid" / "lexical_errors.nx")
+    select_parser(win, "LL(1)")
+    assert win.syntax.stack.currentIndex() == 1
+    assert win.syntax.lexerr_title.text().startswith("Fix the lexical errors first")
+    assert win.syntax.lexerr_view.model().rowCount() == len(win.lexical.lex.errors) > 0
+    assert win.last_result.parse is None
+
+
+def test_lr0_shows_188_conflicts(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    select_parser(win, "LR(0)")
+    assert win.syntax.conflict_count == 188
+    assert "Conflicts (188)" in win.syntax.tab_titles()
+    assert win.syntax.conflict_view.model().rowCount() == 188
+    assert "188 conflict" in win.syntax.table_caption.text()
+
+
+@pytest.mark.parametrize("method", ["LR(0)", "SLR(1)", "CLR(1)", "LALR(1)"])
+def test_lr_tabs(win, method):
+    select_parser(win, method)
+    titles = win.syntax.tab_titles()
+    assert titles[0] == "Grammar" and "LR States" in titles and "ACTION / GOTO Table" in titles
+    assert "Stack Trace" in titles and "Parse Tree" in titles
+    assert ("FIRST / FOLLOW" in titles) == (method == "SLR(1)")
+    n = len(wb.lr_tables()[method].states)
+    assert win.syntax.states_view.state_list.count() == n
+    assert win.syntax.table_view.model().rowCount() == n
+
+
+@pytest.mark.parametrize("method", ["SLR(1)", "CLR(1)", "LALR(1)"])
+def test_lr_parsers_accept_and_fill_trace_and_tree(win, method):
+    win.load_file(EXAMPLES / "02_condition.nx")
+    select_parser(win, method)
+    syn = win.syntax
+    assert syn.status_label.text().startswith("ACCEPTED")
+    trace = syn.trace_view.model()
+    assert trace.rowCount() == len(win.last_result.parse.steps) > 0
+    assert trace.rows[0][1] == "0" and trace.rows[0][3].startswith("Shift to state")
+    assert trace.rows[-1][3] == "Accept"
+    assert syn.tree.topLevelItem(0).text(0) == "Program"
+
+
+def test_lr_live_reparse_on_edit(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    select_parser(win, "LALR(1)")
+    assert win.syntax.status_label.text().startswith("ACCEPTED")
+    win.editor.setPlainText(win.editor.toPlainText().replace("20/", "20"))   # drop a terminator
+    win.refresh()   # what the debounce timer calls after an edit
+    assert win.syntax.status_label.text().startswith("REJECTED")
+    assert "SYNTAX ERROR at line" in win.syntax.detail_label.text()
+    assert win.syntax.trace_view.model().rows[-1][3].startswith("ERROR:")
+
+
+def test_lr0_conflict_error_and_prefer_shift_demo(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    select_parser(win, "SLR(1)")
+    assert win.syntax.prefer_shift_box.isHidden()             # checkbox only for LR(0)
+    select_parser(win, "LR(0)")
+    syn = win.syntax
+    assert not syn.prefer_shift_box.isHidden() and not syn.prefer_shift_box.isChecked()
+    assert syn.prefer_shift_banner.isHidden()
+    assert syn.status_label.text().startswith("REJECTED")
+    assert "GRAMMAR ERROR" in syn.detail_label.text() and "LR(0) conflict in state" in syn.detail_label.text()
+
+    syn.prefer_shift_box.setChecked(True)                      # re-parses through options_changed
+    assert win.last_result.prefer_shift
+    assert not syn.prefer_shift_banner.isHidden()
+    assert syn.prefer_shift_banner.text() == PREFER_SHIFT_BANNER
+    assert "prefer-shift demo" in syn.status_label.text()
+    assert any("preferring SHIFT" in r[3] for r in syn.trace_view.model().rows)
+
+    select_parser(win, "SLR(1)")                               # demo never leaks into other methods
+    assert not win.last_result.prefer_shift and syn.prefer_shift_banner.isHidden()
+
+
+def test_lr_states_search(win):
+    select_parser(win, "CLR(1)")
+    sv = win.syntax.states_view
+    sv.search.setText("I12")
+    assert sv.state_list.count() == 1
+    assert sv.items_text.toPlainText().startswith("I12")
+    sv.search.setText("")
+    assert sv.state_list.count() == 813
+
+
+def test_back_to_placeholder_hides_tabs(win):
+    select_parser(win, "LL(1)")
+    win.syntax.parser_box.setCurrentIndex(0)
+    assert win.syntax.tabs.count() == 0 and win.syntax.stack.currentIndex() == 0
+
+
+def test_dfa_has_one_node_per_state(win):
+    nodes = [i for i in win.lexical.dfa.scene().items() if isinstance(i, StateNode)]
+    assert sorted(n.name for n in nodes) == sorted(TRANSITIONS)
+    assert len(win.lexical.dfa.edges) == len(wb.dfa_edges())
+
+
+def test_dfa_token_click_highlights_path(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    view = win.lexical.tokens_view
+    row = next(i for i, t in enumerate(win.lexical.lex.tokens) if t.lexeme == "age")
+    view.setCurrentIndex(view.model().index(row, 0))
+    assert win.lexical.dfa.path == ["S0", "SID", "SID", "SID"]
+    assert win.lexical.path_label.text() == "age: S0 -> SID x3 -> accept ID"
+    assert win.lexical.dfa.node_color("SID") == "path"
+    assert win.lexical.dfa.node_color("SCHAR") == "idle"
+
+
+def test_dfa_only_used_states(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    win.lexical.only_used_box.setChecked(True)
+    dfa = win.lexical.dfa
+    assert dfa.nodes["SID"].isVisible() and not dfa.nodes["SCHAR"].isVisible()
+    assert not dfa.edges[("SCHAR", "SCHAR_BODY")].isVisible()
+    win.lexical.only_used_box.setChecked(False)
+    assert dfa.nodes["SCHAR"].isVisible()
+
+
+def test_window_closes_without_crash(tmp_path):
+    """Regression: a scene.addPath() item was freed twice at exit (segfault on close)."""
+    import subprocess
+    import sys
+    script = tmp_path / "close.py"
+    script.write_text("\n".join([
+        "from PySide6.QtWidgets import QApplication",
+        "from nexa.ui.main_window import MainWindow",
+        "app = QApplication([])",
+        "w = MainWindow(); w.show(); app.processEvents()",
+        "w.syntax.parser_box.setCurrentText('LL(1)'); app.processEvents()",
+        "w.close()",
+    ]))
+    root = Path(__file__).resolve().parents[1]
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(root))
+    proc = subprocess.run([sys.executable, str(script)], cwd=root, env=env, timeout=120)
+    assert proc.returncode == 0

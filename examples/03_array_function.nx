@@ -1,0 +1,21 @@
+// A.3 Array and function
+BEGIN
+TASK NUM SUM_TWO(NUM first, NUM second)
+{
+    GIVE first ADD second/
+}
+
+TASK EMPTY DISPLAY_MESSAGE()
+{
+    SHOW("Welcome to Nexa")/
+}
+
+ARRAY NUM scores[3]/
+scores[0] := 70/
+scores[1] := 80/
+scores[2] := 90/
+NUM result := SUM_TWO(scores[0], scores[1])/
+DISPLAY_MESSAGE()/
+SHOW(result)/
+SHOW(LENGTH(scores))/
+FINISH

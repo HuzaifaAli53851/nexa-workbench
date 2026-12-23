@@ -1,0 +1,6 @@
+BEGIN
+NUM marks := 85/
+CHECK (marks GE 80)
+{
+    SHOW("Excellent")/
+FINISH

@@ -1,0 +1,57 @@
+"""Data behind the GUI's DFA diagram and LR States tab (also used by the CLI)."""
+from nexa import workbench as wb
+from nexa.__main__ import main
+from nexa.lexer import TRANSITIONS, tokenize
+
+
+def test_dfa_edges_cover_every_transition_once():
+    edges = wb.dfa_edges()
+    pairs = [(e.src, e.dst) for e in edges]
+    assert len(pairs) == len(set(pairs))                      # one edge per state pair
+    covered = {(e.src, c): e.dst for e in edges for c in e.classes}
+    expected = {(s, c): d for s, t in TRANSITIONS.items() for c, d in t.items()}
+    assert covered == expected
+
+
+def test_dfa_edge_labels():
+    by_pair = {(e.src, e.dst): e for e in wb.dfa_edges()}
+    assert by_pair[("SID", "SID")].label == "letter, digit"
+    assert by_pair[("SSTR", "SSTR")].label == 'any except ", \\, newline'
+    assert by_pair[("SCOMMENT", "SCOMMENT")].label == "any except newline"
+    assert "dquote" not in by_pair[("SSTR", "SSTR")].full_label.split(", ")
+
+
+def test_dfa_usage_and_error_states():
+    u = wb.dfa_usage(tokenize("BEGIN NUM x := 5./ # FINISH"))
+    assert u.edges[("SID", "SID")] > 0
+    assert u.error_states == {"SDOT", "SERR"}
+    assert "SSTR" not in u.states
+
+
+def test_dfa_path_text():
+    traces = tokenize("NUM marks := 1/ // hi").traces
+    texts = [wb.dfa_path_text(t) for t in traces]
+    assert "marks: S0 -> SID x5 -> accept ID" in texts
+    assert texts[-1].endswith("accept, comment discarded")
+    bad = tokenize("12abc").traces[0]
+    assert wb.dfa_path_text(bad) == "12abc: S0 -> SINT x2 -> SBADNUM x3 -> stuck in SBADNUM (LEXICAL error)"
+
+
+def test_lr_states_listing():
+    for method, n in [("LR(0)", 217), ("SLR(1)", 217), ("CLR(1)", 813), ("LALR(1)", 217)]:
+        infos = wb.lr_states(method)
+        assert len(infos) == n
+    i0 = wb.lr_states("SLR(1)")[0]
+    assert i0.kernel == ["Program' -> • Program"]
+    assert ("BEGIN", 1) in i0.transitions
+    clr0 = wb.lr_states("CLR(1)")[0]
+    assert clr0.kernel == ["Program' -> • Program , $"]
+
+
+def test_cli_states_and_dfa(capsys):
+    assert main(["states", "--parser", "LALR(1)", "--find", "I0"]) == 0
+    out = capsys.readouterr().out
+    assert "LALR(1) ITEM SETS (217 states" in out and "Program' -> • Program" in out
+    assert main(["dfa", "examples/invalid/lexical_errors.nx"]) == 0
+    out = capsys.readouterr().out
+    assert "stuck in SBADNUM (LEXICAL error)" in out and "error states: SBADNUM, SDOT, SERR, SSTR" in out

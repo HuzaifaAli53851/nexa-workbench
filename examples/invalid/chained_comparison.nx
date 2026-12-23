@@ -1,0 +1,4 @@
+// relational operators are non-chainable
+BEGIN
+FLAG f := 1 LT 2 LT 3/
+FINISH

@@ -1,0 +1,206 @@
+"""Terminal interface for the Nexa compiler workbench.
+
+Examples
+  python -m nexa run examples/01_basic.nx
+  python -m nexa run examples/01_basic.nx --no-trace
+  python -m nexa run examples/01_basic.nx --parser "SLR(1)"   # any of the 5 methods
+  python -m nexa run examples/01_basic.nx --parser "LR(0)" --prefer-shift   # LR(0) demo only
+  python -m nexa tokens examples/05_loops.nx
+  python -m nexa grammar            # grammar, FIRST/FOLLOW, compatibility report
+  python -m nexa table              # LL(1) predictive table (non-empty cells)
+  python -m nexa states --parser "SLR(1)" [--state N] [--find TEXT]   # LR item sets + transitions
+  python -m nexa dfa [examples/01_basic.nx]               # lexer DFA edges (+ path per lexeme)
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+
+from . import workbench as wb
+from .grammar.grammar import EPSILON
+from .grammar.nexa_grammar import GRAMMAR_VERSION
+from .lexer import tokenize
+
+
+def _hr(title: str) -> None:
+    print(f"\n=== {title} " + "=" * max(0, 70 - len(title)))
+
+
+def _read(path: str) -> str:
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def cmd_tokens(args) -> int:
+    lex = tokenize(_read(args.file))
+    _hr("TOKENS")
+    print(f"{'LINE:COL':<10}{'CATEGORY':<16}{'TYPE':<20}LEXEME")
+    for t in lex.tokens:
+        print(f"{f'{t.line}:{t.column}':<10}{t.category:<16}{t.type:<20}{t.lexeme}")
+    for e in lex.errors:
+        print(e)
+    return 0 if lex.ok else 1
+
+
+PREFER_SHIFT_BANNER = "NOT A REAL LR(0) PARSE - conflicts were resolved by preferring shift."
+
+
+def cmd_run(args) -> int:
+    src = _read(args.file)
+    result = wb.run(src, args.parser, prefer_shift=args.prefer_shift)
+    print(f"Nexa grammar v{GRAMMAR_VERSION} | parser: {args.parser} | file: {args.file}")
+    if args.prefer_shift:
+        print(f"*** {PREFER_SHIFT_BANNER} ***")
+
+    _hr("TOKEN STREAM")
+    for t in result.lex.tokens:
+        print(f"  {t.line:>3}:{t.column:<4} {str(t)}")
+
+    if result.parse and not args.no_trace:
+        _hr(f"{args.parser} STACK TRACE")
+        steps = result.parse.steps
+        w_stack = min(60, max(len(s.stack) for s in steps))
+        w_in = min(45, max(len(s.input) for s in steps))
+        print(f"{'STEP':>5}  {'STACK (top at right)':<{w_stack}}  {'INPUT':<{w_in}}  ACTION")
+        for s in steps:
+            stack = s.stack if len(s.stack) <= w_stack else "..." + s.stack[-(w_stack - 3):]
+            print(f"{s.step:>5}  {stack:<{w_stack}}  {s.input:<{w_in}}  {s.action}")
+
+    if result.parse and result.parse.accepted and not args.no_tree:
+        _hr("PARSE TREE")
+        print(result.parse.tree.render())
+
+    _hr("RESULT")
+    if args.prefer_shift:
+        n = sum("preferring SHIFT" in s.action for s in result.parse.steps) if result.parse else 0
+        print(f"  ({PREFER_SHIFT_BANNER} Conflict cells resolved this way: {n})")
+    if result.accepted:
+        n = len(result.parse.steps)
+        print(f"Parse status: ACCEPTED  ({len(result.lex.tokens)} tokens, {n} parser steps, "
+              f"{result.parse.tree.count()} tree nodes)")
+        return 0
+    print("Parse status: REJECTED")
+    for d in result.diagnostics:
+        print(" ", d)
+    return 1
+
+
+def cmd_grammar(args) -> int:
+    g = wb.grammar()
+    _hr(f"NEXA GRAMMAR v{GRAMMAR_VERSION}  ({len(g.productions)} productions, "
+        f"{len(g.nonterminals)} non-terminals, {len(g.terminals)} terminals)")
+    for p in g.productions:
+        print(f"  {p.index:>3}  {p}")
+    _hr("FIRST / FOLLOW")
+    print(f"  {'NON-TERMINAL':<14} {'NULLABLE':<9} FIRST  |  FOLLOW")
+    for n in g.nonterminals:
+        first = ", ".join(sorted(g.first[n], key=lambda s: (s == EPSILON, s)))
+        follow = ", ".join(sorted(g.follow[n]))
+        print(f"  {n:<14} {'yes' if n in g.nullable else 'no':<9} {{{first}}}  |  {{{follow}}}")
+    _hr("GRAMMAR VALIDATION")
+    warnings = g.validate()
+    print("  no unreachable productions, unknown or unused terminals" if not warnings else
+          "\n".join(f"  {w.kind}: {w.message}" for w in warnings))
+    _hr("PARSER COMPATIBILITY")
+    print(f"  {'METHOD':<9}{'STATES':>7}  {'CONFLICTS':>9}  {'STATUS':<22} DRIVER")
+    for c in wb.compatibility_report():
+        st = "-" if c.states is None else str(c.states)
+        print(f"  {c.method:<9}{st:>7}  {len(c.conflicts):>9}  {c.status:<22} "
+              f"{('ready (stops at a conflict)' if c.conflicts else 'ready') if c.driver_ready else 'not ready'}")
+    for c in wb.compatibility_report():
+        if c.conflicts:
+            limit = len(c.conflicts) if args.all else 8
+            _hr(f"{c.method} CONFLICTS ({len(c.conflicts)})")
+            for x in c.conflicts[:limit]:
+                print("  ", x)
+            if len(c.conflicts) > limit:
+                print(f"   ... {len(c.conflicts) - limit} more (use --all)")
+    return 0
+
+
+def cmd_table(args) -> int:
+    t = wb.ll1_table()
+    _hr("LL(1) PREDICTIVE TABLE  M[NonTerminal, Terminal] (non-empty cells only)")
+    for n in t.grammar.nonterminals:
+        print(f"  {n}")
+        for term in t.columns:
+            for p in t.cells.get((n, term), []):
+                print(f"      on {term:<18} {p}")
+    print(f"\n  conflicts: {len(t.conflicts)}")
+    return 0
+
+
+def cmd_states(args) -> int:
+    infos = wb.lr_states(args.parser)
+    if args.state is not None and not 0 <= args.state < len(infos):
+        print(f"{args.parser} has states I0 .. I{len(infos) - 1}; there is no I{args.state}.")
+        return 1
+    shown = [i for i in infos if (args.state is None or i.index == args.state)
+             and (not args.find or args.find.lower() in i.text().lower())]
+    _hr(f"{args.parser} ITEM SETS ({len(infos)} states"
+        + (f", {len(shown)} matching '{args.find}'" if args.find else "") + ")")
+    print("  (+ marks items added by closure)")
+    for info in shown:
+        print(info.text())
+    return 0
+
+
+def cmd_dfa(args) -> int:
+    from .lexer import ACCEPTING, STATE_DESCRIPTIONS
+    _hr("LEXER DFA STATES  (* = accepting)")
+    for s, desc in STATE_DESCRIPTIONS.items():
+        acc = f"* -> {ACCEPTING[s] or 'discard'}" if s in ACCEPTING else ""
+        print(f"  {s:<12}{acc:<22}{desc}")
+    _hr("LEXER DFA EDGES  (one per state pair)")
+    for e in wb.dfa_edges():
+        print(f"  {e.src:>11} -> {e.dst:<12} {e.full_label}")
+    if args.file:
+        lex = tokenize(_read(args.file))
+        _hr(f"DFA PATH PER LEXEME  ({args.file})")
+        for tr in lex.traces:
+            print(f"  {tr.line:>3}:{tr.column:<4} {wb.dfa_path_text(tr)}")
+        usage = wb.dfa_usage(lex)
+        print()
+        print(f"  states used: {len(usage.states)}/{len(STATE_DESCRIPTIONS)}   "
+              f"edges used: {len(usage.edges)}   error states: "
+              f"{', '.join(sorted(usage.error_states)) or 'none'}")
+    return 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="nexa", description="Nexa compiler workbench (terminal mode)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run", help="tokenize and parse a Nexa program")
+    r.add_argument("file")
+    r.add_argument("--parser", default="LL(1)", choices=wb.PARSER_METHODS)
+    r.add_argument("--no-trace", action="store_true")
+    r.add_argument("--no-tree", action="store_true")
+    r.add_argument("--prefer-shift", action="store_true",
+                   help='LR(0) demo only: resolve shift/reduce conflicts by shifting (not a real LR(0) parse)')
+    r.set_defaults(func=cmd_run)
+    t = sub.add_parser("tokens", help="show the token stream only")
+    t.add_argument("file")
+    t.set_defaults(func=cmd_tokens)
+    g = sub.add_parser("grammar", help="grammar, FIRST/FOLLOW and parser compatibility")
+    g.add_argument("--all", action="store_true", help="list every conflict")
+    g.set_defaults(func=cmd_grammar)
+    tb = sub.add_parser("table", help="print the LL(1) predictive table")
+    tb.set_defaults(func=cmd_table)
+    st = sub.add_parser("states", help="list LR item sets (I0, I1, ...) with transitions")
+    st.add_argument("--parser", default="SLR(1)", choices=[m for m in wb.PARSER_METHODS if m != "LL(1)"])
+    st.add_argument("--state", type=int, help="only show state I<N>")
+    st.add_argument("--find", default="", help="only show states whose text contains this")
+    st.set_defaults(func=cmd_states)
+    d = sub.add_parser("dfa", help="lexer DFA edges, and the path of every lexeme of a file")
+    d.add_argument("file", nargs="?")
+    d.set_defaults(func=cmd_dfa)
+    args = ap.parse_args(argv)
+    if getattr(args, "prefer_shift", False) and args.parser != wb.PREFER_SHIFT_METHOD:
+        ap.error(f'--prefer-shift is only valid with --parser "{wb.PREFER_SHIFT_METHOD}"')
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # ε, •, tree glyphs on Windows consoles
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,11 @@
+// A.4 Academic domain commands
+BEGIN
+NUM student_marks := 85/
+NUM found := SEARCH_UNIVERSITY("Pakistan")/
+FIND_COURSE("Computer Science")/
+FLAG eligible := CHECK_ELIGIBILITY(student_marks, 80)/
+CHECK (eligible)
+{
+    FIND_SCHOLARSHIP("Merit")/
+}
+FINISH

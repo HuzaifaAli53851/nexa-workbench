@@ -1,0 +1,198 @@
+"""Nexa Compiler Workbench: PySide6 main window (spec sections 16 and 19).
+
+Flow (as the instructor asked):
+  1. pick a sample program (editable) or write your own code       -> left column
+  2. tokens, lexical errors and the DFA update live while typing   -> middle column
+  3. pick a parser                                                 -> right column
+  4. everything about that parser is shown                         -> right column
+
+The window holds NO compiler logic; it calls nexa.workbench and displays the results.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QLabel, QMainWindow,
+                               QMessageBox, QSplitter, QToolBar, QVBoxLayout, QWidget)
+
+from .. import workbench as wb
+from ..grammar.nexa_grammar import GRAMMAR_VERSION
+from ..lexer import tokenize
+from .lexical_panel import LexicalPanel
+from .syntax_panel import SyntaxPanel
+from .widgets import CodeEditor
+
+EXAMPLES_DIR = Path(__file__).resolve().parents[2] / "examples"
+DEBOUNCE_MS = 300
+OWN_CODE = "(your own code)"
+
+DEFAULT_SOURCE = """// Write your own Nexa program, or pick a sample program above.
+// Tokens, lexical errors and the DFA update while you type.
+BEGIN
+NUM marks := 85/
+NUM bonus := 5/
+NUM total := marks ADD bonus/
+CHECK (total GE 90 ALL marks GT 0)
+{
+    SHOW("High score")/
+}
+OTHERWISE
+{
+    SHOW("Keep improving")/
+}
+FINISH
+"""
+
+
+def example_files() -> list[Path]:
+    return sorted(EXAMPLES_DIR.glob("*.nx")) + sorted((EXAMPLES_DIR / "invalid").glob("*.nx"))
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.current_file: Path | None = None
+        self.last_result: wb.RunResult | None = None
+        self.resize(1600, 900)
+        self._build_toolbar()
+        self._build_body()
+
+        self._debounce = QTimer(self)
+        self._debounce.setSingleShot(True)
+        self._debounce.setInterval(DEBOUNCE_MS)
+        self._debounce.timeout.connect(self.refresh)
+        self.editor.textChanged.connect(self._debounce.start)
+
+        self.editor.setPlainText(DEFAULT_SOURCE)
+        self._update_title()
+        self.refresh()
+
+    # ------------------------------------------------------------------ layout
+    def _build_toolbar(self) -> None:
+        tb = QToolBar("Main")
+        tb.setMovable(False)
+        self.addToolBar(tb)
+        tb.addWidget(QLabel(" Sample program: "))
+        self.example_box = QComboBox()
+        self.example_box.setMinimumWidth(260)
+        self.example_box.addItem(OWN_CODE, None)
+        for p in example_files():
+            label = p.name if p.parent == EXAMPLES_DIR else f"invalid/{p.name}"
+            self.example_box.addItem(label, str(p))
+        self.example_box.activated.connect(self._example_chosen)
+        tb.addWidget(self.example_box)
+        tb.addSeparator()
+        for text, shortcut, slot in [("Open…", QKeySequence.Open, self.open_file),
+                                     ("Save", QKeySequence.Save, self.save_file)]:
+            act = QAction(text, self)
+            act.setShortcut(shortcut)
+            act.triggered.connect(slot)
+            tb.addAction(act)
+
+    def _build_body(self) -> None:
+        self.editor = CodeEditor()
+        self.file_label = QLabel()
+        left = QWidget()
+        lv = QVBoxLayout(left)
+        lv.setContentsMargins(4, 4, 4, 4)
+        title = QLabel("Source code")
+        f = title.font()
+        f.setPointSize(f.pointSize() + 3)
+        f.setBold(True)
+        title.setFont(f)
+        lv.addWidget(title)
+        lv.addWidget(self.file_label)
+        lv.addWidget(self.editor, 1)
+
+        self.lexical = LexicalPanel()
+        self.lexical.jump_requested.connect(self.editor.go_to)
+        self.syntax = SyntaxPanel()
+        self.syntax.jump_requested.connect(self.editor.go_to)
+        self.syntax.method_changed.connect(self._method_changed)
+        self.syntax.options_changed.connect(self.refresh)
+
+        self.splitter = QSplitter(Qt.Horizontal)
+        self.splitter.addWidget(left)
+        self.splitter.addWidget(self.lexical)
+        self.splitter.addWidget(self.syntax)
+        self.splitter.setSizes([480, 520, 600])
+        self.splitter.setChildrenCollapsible(False)
+        self.setCentralWidget(self.splitter)
+
+    # ------------------------------------------------------------- analysis
+    def refresh(self) -> None:
+        """Re-run the lexer (and the selected parser) on the editor text."""
+        self._debounce.stop()
+        source = self.editor.toPlainText()
+        method = self.syntax.method
+        if method is None:
+            result = wb.RunResult("", tokenize(source))
+        else:
+            result = wb.run(source, method, prefer_shift=self.syntax.prefer_shift)
+        self.last_result = result
+        self.lexical.update_lex(result.lex)
+        self.syntax.show_result(result if method else None)
+        lines = [d.line for d in result.lex.errors if d.line]
+        if result.parse is not None and result.parse.error is not None:
+            lines.append(result.parse.error.line)
+        self.editor.highlight_lines(lines)
+
+    def _method_changed(self, _method: str) -> None:
+        QApplication.setOverrideCursor(Qt.WaitCursor)   # first LR selection builds the tables
+        try:
+            self.refresh()
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    # ------------------------------------------------------------------ files
+    def _example_chosen(self, idx: int) -> None:
+        path = self.example_box.itemData(idx)
+        if path and self._confirm_discard():
+            self.load_file(Path(path))
+
+    def _confirm_discard(self) -> bool:
+        if not self.editor.document().isModified():
+            return True
+        answer = QMessageBox.question(self, "Discard changes?",
+                                      "Your edits in the editor are not saved. Replace them?")
+        return answer == QMessageBox.Yes
+
+    def load_file(self, path: Path) -> None:
+        path = Path(path).resolve()
+        self.editor.setPlainText(path.read_text(encoding="utf-8"))
+        self.editor.document().setModified(False)
+        self.current_file = path
+        idx = self.example_box.findData(str(path))
+        self.example_box.setCurrentIndex(idx if idx >= 0 else 0)
+        self._update_title()
+        self.refresh()   # no need to wait for the debounce
+
+    def _update_title(self) -> None:
+        name = self.current_file.name if self.current_file else "unsaved program"
+        self.file_label.setText(f"File: {self.current_file or name}")
+        self.setWindowTitle(f"Nexa Compiler Workbench (grammar v{GRAMMAR_VERSION}): {name}")
+
+    def open_file(self) -> None:
+        if not self._confirm_discard():
+            return
+        name, _ = QFileDialog.getOpenFileName(self, "Open Nexa program", str(EXAMPLES_DIR),
+                                              "Nexa programs (*.nx);;All files (*)")
+        if name:
+            self.load_file(Path(name))
+
+    def save_file(self) -> None:
+        is_sample = self.current_file is not None and EXAMPLES_DIR in self.current_file.resolve().parents
+        if self.current_file is None or is_sample:   # never overwrite the sample programs
+            name, _ = QFileDialog.getSaveFileName(self, "Save Nexa program", "program.nx",
+                                                  "Nexa programs (*.nx)")
+            if not name:
+                return
+            self.current_file = Path(name)
+        try:
+            self.current_file.write_text(self.editor.toPlainText(), encoding="utf-8")
+            self.editor.document().setModified(False)
+            self._update_title()
+        except OSError as e:
+            QMessageBox.warning(self, "Save failed", str(e))

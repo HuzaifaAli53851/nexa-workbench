@@ -1,0 +1,7 @@
+// A.1 Basic program
+BEGIN
+NUM age := 20/
+TEXT student_name := "Huzaifa"/
+SHOW(student_name)/
+SHOW(age)/
+FINISH

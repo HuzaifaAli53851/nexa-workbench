@@ -1,0 +1,18 @@
+// A.2 Arithmetic and condition
+BEGIN
+NUM marks := 85/
+NUM bonus := 5/
+NUM total := marks ADD bonus/
+CHECK (total GE 90 ALL marks GT 0)
+{
+    SHOW("High score")/
+}
+RECHECK (total GE 60)
+{
+    SHOW("Good")/
+}
+OTHERWISE
+{
+    SHOW("Keep improving")/
+}
+FINISH

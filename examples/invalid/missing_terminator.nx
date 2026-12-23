@@ -1,0 +1,4 @@
+BEGIN
+NUM marks := 85
+SHOW(marks)/
+FINISH

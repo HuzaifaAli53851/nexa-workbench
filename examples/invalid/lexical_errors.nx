@@ -1,0 +1,6 @@
+BEGIN
+NUM a := 12abc/
+DEC b := 5./
+TEXT s := "never closed/
+NUM c := 3 # 4/
+FINISH
