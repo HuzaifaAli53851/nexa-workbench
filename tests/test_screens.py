@@ -145,3 +145,96 @@ def test_only_the_hovered_card_is_highlighted_on_start(app):
         assert not any(c.hovered for c in w.dashboard.cards)   # initial focus is not a hover
     finally:
         w.close()
+
+
+# ----------------------------------------------------------- language guide
+from nexa.tokens import RESERVED_WORDS  # noqa: E402
+from nexa.ui.guide_content import SECTIONS, all_examples, keywords_in_guide  # noqa: E402
+
+GUIDE_SECTIONS = ["Program structure", "Data types", "Variables and assignment", "Input / Output",
+                  "Arithmetic operators", "Relational operators", "Logical operators and TRUE / FALSE",
+                  "Operator precedence", "Conditions", "Loops", "Functions", "Arrays", "Academic commands",
+                  "Common mistakes"]
+
+
+def test_guide_sections_in_order(win):
+    assert [s.title for s in SECTIONS] == GUIDE_SECTIONS
+    assert [win.guide.nav.item(i).text() for i in range(win.guide.nav.count())] == GUIDE_SECTIONS
+
+
+def test_all_42_reserved_words_are_in_the_guide():
+    assert len(RESERVED_WORDS) == 42
+    assert RESERVED_WORDS <= keywords_in_guide()
+
+
+def test_keyword_tables_have_the_four_columns():
+    for s in SECTIONS:
+        if s.key != "precedence":
+            assert s.headers == ("Keyword", "Meaning", "Equivalent in C / Python", "Example"), s.key
+            assert all(len(r) == 4 and all(r) for r in s.rows), s.key
+    prec = next(s for s in SECTIONS if s.key == "precedence")
+    assert [r[1] for r in prec.rows][-2:] == ["ALL", "ANY"] and prec.rows[0][1] == "( … )"
+
+
+def test_every_section_has_a_try_it_example():
+    for s in SECTIONS:
+        assert any(e.runnable for e in s.examples), s.title
+
+
+@pytest.mark.parametrize("section,example", all_examples(), ids=lambda x: getattr(x, "title", ""))
+def test_guide_examples_have_the_stated_outcome(section, example):
+    for method in ("LL(1)", "LALR(1)"):
+        res = wb.run(example.code, method)
+        if example.expect in ("ACCEPTED", "SEMANTIC"):    # SEMANTIC: parses; the type error comes later
+            assert res.accepted, (method, res.diagnostics)
+        else:
+            assert not res.accepted and res.diagnostics[0].phase == example.expect, (method, res.diagnostics)
+
+
+def test_try_it_opens_compiler_with_example(win):
+    win.show_guide()
+    box = win.guide.section_view("loops").examples[1]
+    QTest.mouseClick(box.try_button, Qt.LeftButton)
+    assert win.current_page == "compiler"
+    assert win.editor.toPlainText() == box.example.code
+    assert win.current_file is None and not win.editor.document().isModified()
+    assert win.last_result.lex.ok and win.lexical.lex.ok        # the example was analysed
+
+
+def test_every_try_it_button_loads_its_code(win):
+    for view in win.guide.sections:
+        for box in view.examples:
+            assert (box.try_button is not None) == box.example.runnable
+            if box.try_button:
+                win.show_guide()
+                box.try_button.click()
+                assert win.current_page == "compiler" and win.editor.toPlainText() == box.example.code
+
+
+def test_wrong_examples_are_labelled(win):
+    boxes = [b for v in win.guide.sections for b in v.examples if not b.example.runnable]
+    assert boxes and all(b.badge is not None and b.try_button is None for b in boxes)
+
+
+def test_guide_search_filters_keywords(win):
+    g = win.guide
+    g.search.setText("COUNT")
+    assert "COUNT" in g.visible_keywords()
+    assert "SHOW" not in g.visible_keywords()
+    assert not g.section_view("io").isVisibleTo(g) and g.nav.item(3).isHidden()
+    g.search.setText("break")                         # matches the C/Python column
+    assert g.visible_keywords() == ["EXIT"]
+    g.search.setText("zzzz-no-such-thing")
+    assert g.no_results.isVisibleTo(g) and "zzzz" in g.no_results.text()
+    g.search.setText("")
+    assert set(g.visible_keywords()) == keywords_in_guide() and not g.no_results.isVisibleTo(g)
+
+
+def test_guide_nav_scrolls_to_section(win):
+    win.show_guide()
+    g = win.guide
+    g.resize(1200, 700)
+    QApplication.processEvents()
+    g.show_section("arrays")
+    assert g.scroll.verticalScrollBar().value() == min(g.section_view("arrays").y(),
+                                                       g.scroll.verticalScrollBar().maximum())
