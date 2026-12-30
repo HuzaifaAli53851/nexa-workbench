@@ -79,6 +79,8 @@ QTreeView::item { padding: 2px 0; }
 QTreeView::item:selected { background: #DBE4FF; color: #1F2937; }
 
 /* ---------------------------------------------------------------- tables */
+/* readability: tables and trees at least 10 pt (polish would otherwise give them the 9 pt platform font) */
+QTableView, QTreeView, QTreeWidget, QListView, QListWidget, QHeaderView { font-size: 10pt; }
 QTableView {
     background: #FFFFFF;
     alternate-background-color: #F8FAFC;
@@ -214,3 +216,6 @@ QLabel[state="muted"] { color: #6B7280; }
 #whatTitle { color: #9A3412; }
 #simLine { padding: 4px 0; }
 QTabBar::tab { min-width: 90px; }
+/* Lexical Analysis: the Tokens tab (the first) shows its error / warning count in colour */
+QTabBar#lexTabs[state="error"]::tab:first { color: #B91C1C; font-weight: 600; }
+QTabBar#lexTabs[state="warn"]::tab:first { color: #B45309; font-weight: 600; }

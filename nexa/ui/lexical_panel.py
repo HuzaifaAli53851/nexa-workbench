@@ -150,6 +150,7 @@ class LexicalPanel(QWidget):
         su.addWidget(self.summary, 1)
 
         self.tabs = QTabWidget()
+        self.tabs.tabBar().setObjectName("lexTabs")
         self.tabs.addTab(self.tokens_split, "Tokens")
         self.tabs.addTab(dfa_box, "DFA Diagram")
         self.tabs.addTab(sum_box, "Line Summary")
@@ -210,8 +211,11 @@ class LexicalPanel(QWidget):
         self.errors_view.setVisible(bool(erows))
         # clean: only the status line, the tokens get the room; with errors: a real list (5+ rows)
         self.err_box.setMaximumHeight(16777215 if erows else 64)
-        if erows:
-            self.tokens_split.setSizes([560, 440])
+        if erows:      # the list as tall as its rows need (header + up to 8 rows), the tokens keep the rest
+            total = max(sum(self.tokens_split.sizes()), 500)
+            want = 110 + self.errors_view.verticalHeader().defaultSectionSize() * min(len(erows), 8)
+            err_h = max(200, min(want, int(total * 0.45)))
+            self.tokens_split.setSizes([total - err_h, err_h])
         n_err = sum(1 for d in semantic if not d.is_warning)
         n_warn = len(semantic) - n_err
         parts = [f"{len(lex.errors)} lexical error(s)" if lex.errors else "No lexical errors"]
@@ -230,6 +234,8 @@ class LexicalPanel(QWidget):
             label, color = "Tokens", theme.PRIMARY
         self.tabs.setTabText(self.TOKENS_TAB, label)
         self.tabs.tabBar().setTabTextColor(self.TOKENS_TAB, QColor(color))
+        # style.qss colours tabs, which wins over setTabTextColor: a property picks the red/amber rule
+        theme.set_state(self.tabs.tabBar(), "error" if lex.errors or n_err else "warn" if n_warn else "")
 
         self.dfa.set_usage(wb.dfa_usage(lex))
         self.path_label.setText(PATH_HINT)

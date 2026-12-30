@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QListWidget, QLis
                                QPlainTextEdit, QSplitter, QVBoxLayout, QWidget)
 
 from .. import workbench as wb
-from .widgets import mono_font
+from .widgets import mono_font, tooltip_clear_button
 
 _USER_ROLE = Qt.UserRole   # PySide6 enum lookups are slow; CLR(1) has 813 list items
 
@@ -20,6 +20,7 @@ class LRStatesView(QWidget):
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search states: I12, an item such as 'Expr -> •', or a symbol …")
         self.search.setClearButtonEnabled(True)
+        tooltip_clear_button(self.search)
         self.search.textChanged.connect(self._filter)
         self.count_label = QLabel()
 

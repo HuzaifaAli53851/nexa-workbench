@@ -14,7 +14,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 from nexa import workbench as wb  # noqa: E402
 from nexa.ui import theme  # noqa: E402
@@ -665,3 +665,40 @@ def test_long_file_path_does_not_widen_the_editor_column(win):
     label = win.file_label
     assert label.full_text.endswith("03_array_function.nx") and label.toolTip() == label.full_text
     assert label.minimumSizeHint().width() < 100
+
+
+# ------------------------------------------------------------------ readability rules
+def test_tables_use_at_least_10pt_and_titles_12pt_bold(win):
+    from PySide6.QtWidgets import QAbstractItemView
+    win.load_file(EXAMPLES / "02_condition.nx")
+    win.show_compiler()
+    select_parser(win, "LL(1)")
+    QApplication.processEvents()
+    for page in (win.compiler_page, win.simulator):
+        for view in page.findChildren(QAbstractItemView):
+            view.ensurePolished()
+            assert view.font().pointSizeF() >= 10, (type(view).__name__, view.objectName())
+    titles = [lab for lab in win.lexical.findChildren(QLabel) if lab.text().startswith(("Tokens  (", "Errors"))]
+    assert titles and all(t.font().pointSize() >= 12 and t.font().bold() for t in titles)
+    assert win.simulator.what.font().pointSize() >= 11
+
+
+def test_tokens_tab_title_shows_the_error_count_in_red(win):
+    win.load_file(EXAMPLES / "invalid" / "lexical_errors.nx")
+    bar = win.lexical.tabs.tabBar()
+    assert win.lexical.tab_titles()[0] == "Tokens  (4 errors)" and bar.property("state") == "error"
+    win.load_file(EXAMPLES / "01_basic.nx")
+    assert win.lexical.tab_titles()[0] == "Tokens" and bar.property("state") == ""
+
+
+def test_every_short_button_has_a_tooltip(win):
+    from PySide6.QtWidgets import QAbstractButton
+    win.load_file(EXAMPLES / "01_basic.nx")
+    win.open_simulator(3)
+    for page in (win.compiler_page, win.simulator):
+        for b in page.findChildren(QAbstractButton):
+            if b.objectName().startswith(("Scroll", "qt_")) or len(b.text().strip()) > 12:
+                continue                                         # Qt's own arrows; long texts explain themselves
+            if b.text().strip() in ("Open...", "Save", "Home"):
+                continue
+            assert b.toolTip(), (b.text(), b.objectName(), type(b.parent()).__name__, b.parent().objectName(), type(b.parent().parent()).__name__)

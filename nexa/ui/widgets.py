@@ -277,3 +277,10 @@ def fit_columns(view: QTableView, max_rows_sampled: int = 200) -> None:
         model.fitted_widths = widths
     for c, w in enumerate(widths):
         view.setColumnWidth(c, w)
+
+
+def tooltip_clear_button(edit) -> None:
+    """The (x) that setClearButtonEnabled adds is an icon button: give it a tooltip too."""
+    from PySide6.QtWidgets import QToolButton
+    for b in edit.findChildren(QToolButton):
+        b.setToolTip("Clear the search")

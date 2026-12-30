@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidg
 from .dashboard import make_top_bar
 from .guide_content import SECTIONS, Example, Section
 from .highlighter import NexaHighlighter
-from .widgets import mono_font
+from .widgets import mono_font, tooltip_clear_button
 
 EXPECT_BADGES = {
     "SYNTAX": ("SYNTAX error", "badgeError"),
@@ -196,6 +196,7 @@ class GuidePage(QWidget):
         self.search.setObjectName("guideSearch")
         self.search.setPlaceholderText("Search keywords, e.g. COUNT, loop, !=")
         self.search.setClearButtonEnabled(True)
+        tooltip_clear_button(self.search)
         self.search.setFixedWidth(320)
         self.search.textChanged.connect(self.filter)
         bar_lay.addStretch(1)

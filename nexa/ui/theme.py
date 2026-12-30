@@ -28,6 +28,9 @@ ACCENT, ACCENT_BG = "#EA580C", "#FFEDD5"   # highlights: selected token path in 
 
 UI_FONT_FAMILY = "Segoe UI"
 UI_FONT_SIZE = 10
+TABLE_FONT_SIZE = 10           # readability rule: tables >= 10 pt, explanations >= 11 pt, titles 12 pt bold
+EXPLAIN_FONT_SIZE = 11
+TITLE_FONT_SIZE = 12
 CODE_FONT_SIZE = 11
 EDITOR_FONT_SIZE = 12
 
