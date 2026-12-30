@@ -22,7 +22,7 @@ class SymbolTableView(QWidget):
 
         self.scope_tree = QTreeWidget()
         self.scope_tree.setHeaderLabels(["Scope", "Level"])
-        self.scope_tree.setColumnWidth(0, 220)
+        self.scope_tree.setColumnWidth(0, 175)
         self.scope_tree.setToolTip("Click a scope to show only the symbols declared in it and in its inner scopes")
         self.scope_tree.currentItemChanged.connect(self._scope_clicked)
 
@@ -44,7 +44,7 @@ class SymbolTableView(QWidget):
         split = QSplitter(Qt.Horizontal)
         split.addWidget(self.scope_tree)
         split.addWidget(right)
-        split.setSizes([270, 900])
+        split.setSizes([215, 1000])
         split.setStretchFactor(1, 1)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 4, 4, 4)

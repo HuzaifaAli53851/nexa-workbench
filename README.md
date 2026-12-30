@@ -92,6 +92,20 @@ Results for the two Nexa grammars:
 | **Left recursion (indirect)** | **Transformed (left-recursive expression)** |
 | ![left recursion](docs/screenshots/r_lab_left_recursion.png) | ![transformed](docs/screenshots/v_lab_transformed.png) |
 
+## AST and symbol table
+
+After any parser except LR(0) accepts a program, two more tabs appear in Syntax Analysis. **AST** shows the
+abstract syntax tree; double-click a node to jump to it. **Symbol Table** shows the scope tree and the table.
+Click a scope to filter the table, or click a row to mark its declaration and every use in the editor. SEMANTIC
+errors (red) and warnings (yellow) appear in the error list next to lexical errors. The status line reads
+`ACCEPTED - 0 semantic errors` or `SEMANTIC ERRORS: n`.
+
+| AST | Symbol Table |
+|---|---|
+| ![ast](docs/screenshots/x_ast_tab.png) | ![symbol table](docs/screenshots/y_symbol_table_tab.png) |
+| **Row click marks declaration + uses** | **semantic_errors.nx** |
+| ![uses](docs/screenshots/y1_symbol_table_highlights_uses.png) | ![semantic errors](docs/screenshots/z_semantic_errors.png) |
+
 ## Status (milestone 2 + UI + Grammar Lab + AST and symbol table)
 
 | Area | Status |
