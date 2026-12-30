@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QTextCursor, QTextFormat
-from PySide6.QtWidgets import QHeaderView, QPlainTextEdit, QTableView, QTextEdit, QWidget
+from PySide6.QtWidgets import QHeaderView, QLabel, QPlainTextEdit, QSizePolicy, QTableView, QTextEdit, QWidget
 
 from . import theme
 from .highlighter import NexaHighlighter
@@ -35,6 +35,37 @@ class _LineNumberArea(QWidget):
 
     def paintEvent(self, event) -> None:
         self.editor.paint_line_numbers(event)
+
+
+class ElidedLabel(QLabel):
+    """A one-line label that shortens its text in the middle ('D:\\...\\01_basic.nx') instead of
+    forcing its column wider; the full text is in the tooltip."""
+
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.setMinimumWidth(40)
+        self.full_text = ""
+        self.setText(text)
+
+    def setText(self, text: str) -> None:            # noqa: N802 (Qt name)
+        self.full_text = text
+        self.setToolTip(text)
+        self._elide()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._elide()
+
+    def minimumSizeHint(self) -> QSize:          # noqa: N802
+        return QSize(40, super().minimumSizeHint().height())
+
+    def sizeHint(self) -> QSize:                 # noqa: N802
+        return QSize(40, super().sizeHint().height())
+
+    def _elide(self) -> None:
+        shown = self.fontMetrics().elidedText(self.full_text, Qt.ElideMiddle, max(10, self.width()))
+        super().setText(shown)
 
 
 class CodeEditor(QPlainTextEdit):

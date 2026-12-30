@@ -53,6 +53,7 @@ def reset_window(w: MainWindow) -> MainWindow:
     w.lexical.set_token_view("Table view")
     w.lexical.set_dfa_focus(False)
     w.lexical.sim.show_line(1)                        # Line by line mode, line 1, reset
+    w._column_sizes = {False: None, True: None}       # forget dragged column sizes
     w.current_file = None
     w.editor.setPlainText(DEFAULT_SOURCE)
     w.editor.document().setModified(False)            # or load_file() would ask "Discard changes?"
@@ -114,7 +115,7 @@ def select_parser(win, method):
 def test_window_builds_with_placeholder(win):
     assert win.syntax.method is None
     assert win.syntax.stack.currentIndex() == 0
-    assert win.syntax.placeholder.text() == "Select a parser to see its analysis"
+    assert win.syntax.placeholder.text().startswith("Select a parser to see its analysis")
     assert win.syntax.tabs.count() == 0      # no parser tabs before a parser is chosen
     assert win.lexical.tokens_view.model().rowCount() > 0   # tokens are live from the start
 
@@ -564,3 +565,32 @@ def test_token_click_still_shows_its_path(win):
     lex.tokens_view.setCurrentIndex(lex.tokens_view.model().index(2, 0))    # 'age'
     assert lex.dfa.sim is None and lex.dfa.path == ["S0", "SID", "SID", "SID"]
     assert lex.dfa.node_color("SID") == "path"
+
+
+# ------------------------------------------------------------------ layout
+def test_syntax_column_is_narrow_until_a_parser_is_chosen(win):
+    from PySide6.QtWidgets import QBoxLayout
+    from nexa.ui.main_window import EDITOR_MIN_WIDTH, SYNTAX_COMPACT_MAX
+    win.show_compiler()
+    QApplication.processEvents()
+    assert win.syntax.compact and win.syntax.header.direction() == QBoxLayout.TopToBottom
+    assert win.syntax.maximumWidth() == SYNTAX_COMPACT_MAX and win.splitter.sizes()[2] <= SYNTAX_COMPACT_MAX
+    assert win.splitter.widget(0).minimumWidth() == EDITOR_MIN_WIDTH
+    select_parser(win, "LL(1)")
+    assert not win.syntax.compact and win.syntax.header.direction() == QBoxLayout.LeftToRight
+    assert win.syntax.maximumWidth() > 10000
+    sizes = win.splitter.sizes()
+    win.splitter.setSizes([sizes[0] + 40, sizes[1] - 40, sizes[2]])
+    win._remember_columns()                                  # what a drag does
+    dragged = win.splitter.sizes()
+    select_parser(win, "-- Select a parser --")
+    assert win.splitter.sizes()[2] <= SYNTAX_COMPACT_MAX
+    select_parser(win, "SLR(1)")
+    assert win.splitter.sizes() == dragged                   # remembered per layout
+
+
+def test_long_file_path_does_not_widen_the_editor_column(win):
+    win.load_file(EXAMPLES / "03_array_function.nx")
+    label = win.file_label
+    assert label.full_text.endswith("03_array_function.nx") and label.toolTip() == label.full_text
+    assert label.minimumSizeHint().width() < 100

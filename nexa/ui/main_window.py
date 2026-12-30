@@ -28,11 +28,15 @@ from .grammar_lab_page import GrammarLabPage
 from .guide_page import GuidePage
 from .lexical_panel import LexicalPanel
 from .syntax_panel import SyntaxPanel
-from .widgets import CodeEditor
+from .widgets import CodeEditor, ElidedLabel
 
 EXAMPLES_DIR = Path(__file__).resolve().parents[2] / "examples"
 DEBOUNCE_MS = 300
 OWN_CODE = "(your own code)"
+SYNTAX_COMPACT_WIDTH = 260      # Syntax Analysis column while no parser is selected
+SYNTAX_COMPACT_MAX = 340
+EDITOR_MIN_WIDTH = 360
+QWIDGETSIZE_MAX = 16777215
 
 DEFAULT_SOURCE = """// Write your own Nexa program, or pick a sample program above.
 // Tokens, lexical errors and the DFA update while you type.
@@ -167,7 +171,7 @@ class MainWindow(QMainWindow):
 
     def _build_body(self) -> None:
         self.editor = CodeEditor()
-        self.file_label = QLabel()
+        self.file_label = ElidedLabel()
         left = QWidget()
         lv = QVBoxLayout(left)
         lv.setContentsMargins(4, 4, 4, 4)
@@ -179,6 +183,7 @@ class MainWindow(QMainWindow):
         lv.addWidget(title)
         lv.addWidget(self.file_label)
         lv.addWidget(self.editor, 1)
+        left.setMinimumWidth(EDITOR_MIN_WIDTH)
 
         self.lexical = LexicalPanel()
         self.lexical.jump_requested.connect(self.editor.go_to)
@@ -196,8 +201,12 @@ class MainWindow(QMainWindow):
         self.splitter.addWidget(left)
         self.splitter.addWidget(self.lexical)
         self.splitter.addWidget(self.syntax)
-        self.splitter.setSizes([480, 520, 600])
         self.splitter.setChildrenCollapsible(False)
+        # sizes the user dragged to, per layout: key = a parser is selected
+        self._column_sizes: dict[bool, list[int] | None] = {False: None, True: None}
+        self._full_layout: bool | None = None
+        self.splitter.splitterMoved.connect(self._remember_columns)
+        self.apply_column_layout()
 
     # ------------------------------------------------------------- analysis
     def refresh(self) -> None:
@@ -235,7 +244,37 @@ class MainWindow(QMainWindow):
             line, col, _ = spans[0]
             self.editor.go_to(line, col)
 
+    # ------------------------------------------------------------- columns
+    def _remember_columns(self, *_args) -> None:
+        if self._full_layout is not None:
+            self._column_sizes[self._full_layout] = self.splitter.sizes()
+
+    def default_column_sizes(self, full: bool, total: int) -> list[int]:
+        if not full:
+            rest = total - SYNTAX_COMPACT_WIDTH
+            editor = max(EDITOR_MIN_WIDTH, int(rest * 0.42))
+            return [editor, rest - editor, SYNTAX_COMPACT_WIDTH]
+        editor = max(EDITOR_MIN_WIDTH, int(total * 0.30))
+        lexical = int(total * 0.32)
+        return [editor, lexical, total - editor - lexical]
+
+    def apply_column_layout(self) -> None:
+        """No parser: the syntax column is narrow (selector + hint); with a parser: normal width.
+        Each layout remembers the sizes the user dragged it to."""
+        full = self.syntax.method is not None
+        if full == self._full_layout:
+            return
+        self._full_layout = full
+        self.syntax.setMaximumWidth(QWIDGETSIZE_MAX if full else SYNTAX_COMPACT_MAX)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 1)
+        self.splitter.setStretchFactor(2, 1 if full else 0)
+        total = sum(self.splitter.sizes()) or self.width()
+        sizes = self._column_sizes[full] or self.default_column_sizes(full, total)
+        self.splitter.setSizes(sizes)
+
     def _method_changed(self, _method: str) -> None:
+        self.apply_column_layout()
         QApplication.setOverrideCursor(Qt.WaitCursor)   # first LR selection builds the tables
         try:
             self.refresh()
