@@ -9,11 +9,11 @@ from PySide6.QtWidgets import (QFrame, QGraphicsDropShadowEffect, QHBoxLayout, Q
 from . import theme
 
 NAVY = QColor(theme.PRIMARY)
-LEARN, COMPILER = "learn", "compiler"
+LEARN, COMPILER, LAB = "learn", "compiler", "lab"
 
 
 class CardIcon(QWidget):
-    """A small line icon painted with QPainter (no image files): an open book or </>."""
+    """A small line icon painted with QPainter (no image files): an open book, </> or a tree."""
 
     def __init__(self, kind: str, parent=None):
         super().__init__(parent)
@@ -44,6 +44,12 @@ class CardIcon(QWidget):
             p.drawPath(left)
             p.drawPath(right)
             p.drawLine(QPointF(28, 19), QPointF(28, 41))
+        elif self.kind == LAB:            # a small parse tree
+            for a, b in [((28, 17), (17, 29)), ((28, 17), (39, 29)), ((17, 29), (12, 40)), ((17, 29), (22, 40))]:
+                p.drawLine(QPointF(*a), QPointF(*b))
+            p.setBrush(QColor(theme.SELECTION))
+            for x, y in [(28, 17), (17, 29), (39, 29), (12, 40), (22, 40)]:
+                p.drawEllipse(QPointF(x, y), 3.6, 3.6)
         else:                             # </>
             p.drawPolyline([QPointF(21, 19), QPointF(13, 28), QPointF(21, 37)])
             p.drawPolyline([QPointF(35, 19), QPointF(43, 28), QPointF(35, 37)])
@@ -134,6 +140,7 @@ class DashboardCard(QFrame):
 class DashboardPage(QWidget):
     open_guide = Signal()
     open_compiler = Signal()
+    open_lab = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -150,14 +157,17 @@ class DashboardPage(QWidget):
                                         "Keywords, syntax and examples of the Nexa language")
         self.compiler_card = DashboardCard(COMPILER, "Open Compiler",
                                            "Write code, see tokens, DFA, parsers and parse trees")
+        self.lab_card = DashboardCard(LAB, "Grammar Lab",
+                                      "Check left recursion, non-determinism and ambiguity")
         self.learn_card.clicked.connect(self.open_guide)
         self.compiler_card.clicked.connect(self.open_compiler)
+        self.lab_card.clicked.connect(self.open_lab)
 
         cards = QHBoxLayout()
-        cards.setSpacing(32)
+        cards.setSpacing(24)
         cards.addStretch(1)
-        cards.addWidget(self.learn_card, 3)
-        cards.addWidget(self.compiler_card, 3)
+        for card in self.cards:
+            cards.addWidget(card, 4)
         cards.addStretch(1)
 
         lay = QVBoxLayout(self)
@@ -171,7 +181,7 @@ class DashboardPage(QWidget):
 
     @property
     def cards(self) -> list[DashboardCard]:
-        return [self.learn_card, self.compiler_card]
+        return [self.learn_card, self.compiler_card, self.lab_card]
 
 
 def make_top_bar(title: str, on_home) -> tuple[QWidget, QHBoxLayout, QPushButton]:

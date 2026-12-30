@@ -104,10 +104,12 @@ def test_splash_fades_into_dashboard(app, window):
 
 def test_dashboard_cards(win):
     d = win.dashboard
-    assert [c.title.text() for c in d.cards] == ["Learn Nexa", "Open Compiler"]
+    assert [c.title.text() for c in d.cards] == ["Learn Nexa", "Open Compiler", "Grammar Lab"]
     assert d.learn_card.description.text() == "Keywords, syntax and examples of the Nexa language"
     assert d.compiler_card.description.text() == "Write code, see tokens, DFA, parsers and parse trees"
+    assert d.lab_card.description.text() == "Check left recursion, non-determinism and ambiguity"
     assert d.learn_card.geometry().right() < d.compiler_card.geometry().left()   # side by side
+    assert d.compiler_card.geometry().right() < d.lab_card.geometry().left()
 
 
 def test_cards_switch_pages_and_home_returns(win):
@@ -119,6 +121,13 @@ def test_cards_switch_pages_and_home_returns(win):
     assert win.current_page == "compiler"
     QTest.mouseClick(win.compiler_home_button, Qt.LeftButton)
     assert win.current_page == "dashboard"
+    QTest.mouseClick(win.dashboard.lab_card, Qt.LeftButton)
+    assert win.current_page == "lab"
+    QTest.mouseClick(win.lab.home_button, Qt.LeftButton)
+    assert win.current_page == "dashboard"
+    win.show_compiler()
+    QTest.mouseClick(win.lab_button, Qt.LeftButton)              # from the compiler page
+    assert win.current_page == "lab"
 
 
 def test_cards_work_from_keyboard(win):
@@ -130,6 +139,7 @@ def test_cards_work_from_keyboard(win):
 def test_every_page_but_dashboard_has_home_button(win):
     assert win.guide.home_button.text().endswith("Home")
     assert win.compiler_home_button.text().endswith("Home")
+    assert win.lab.home_button.text().endswith("Home")
     assert not [b for b in win.dashboard.findChildren(type(win.guide.home_button)) if "Home" in b.text()]
 
 
@@ -304,7 +314,7 @@ def test_stylesheet_has_no_dark_backgrounds():
 
 def test_every_visible_surface_is_light(window):
     """Walk every widget of all three pages: no widget paints a dark background."""
-    for show in (window.show_dashboard, window.show_guide, window.show_compiler):
+    for show in (window.show_dashboard, window.show_guide, window.show_compiler, window.show_lab):
         show()
         QApplication.processEvents()
     for w in window.findChildren(QWidget):
@@ -378,3 +388,108 @@ def test_dfa_uses_theme_colours_and_refits_until_zoomed(window):
     view.resize(500, 400); QApplication.processEvents()
     assert view.transform().m11() == zoom            # the user's zoom is kept
     view.user_zoomed = False
+
+
+# ------------------------------------------------------------- Grammar Lab page
+from nexa.grammar.analysis import AMBIGUOUS as LAB_AMBIGUOUS  # noqa: E402
+from nexa.grammar.presets import CURRENT, ORIGINAL, preset_names  # noqa: E402
+from nexa.ui.grammar_lab_page import OWN_GRAMMAR, TAB_TITLES  # noqa: E402
+
+
+@pytest.fixture
+def lab(window):
+    window.show_lab()
+    QApplication.processEvents()
+    return window.lab
+
+
+def _tree_leaves(item) -> list[str]:
+    if item.childCount() == 0:
+        return [] if item.text(0) == "ε" else [item.text(0)]
+    return [s for i in range(item.childCount()) for s in _tree_leaves(item.child(i))]
+
+
+def test_lab_layout_presets_and_tabs(lab):
+    assert [lab.preset_box.itemText(i) for i in range(lab.preset_box.count())] == preset_names() + [OWN_GRAMMAR]
+    assert lab.tab_titles == TAB_TITLES == ["Summary", "Left Recursion", "Left Factoring", "Ambiguity", "Transformed"]
+    assert lab.report is not None                       # the first visit analyses the preset shown
+    assert set(lab.check_cards) == {"Left recursion", "Non-determinism", "Ambiguity", "LL(1)",
+                                    "LR(0)", "SLR(1)", "LALR(1)", "CLR(1)"}
+
+
+@pytest.mark.parametrize("name", preset_names())
+def test_lab_summary_cards_show_the_report(lab, name):
+    lab.load_preset(name)
+    assert lab.report.name == name and not lab.showing_error
+    for check in lab.report.checks:
+        card = lab.check_cards[check.name]
+        assert card.status == check.status and card.reason.text() == check.reason
+        assert card.badge.text() == {"ok": "OK", "problem": "PROBLEM", "possible": "POSSIBLY"}[check.status]
+    assert lab.compare_box.isVisibleTo(lab) == (name == ORIGINAL)
+
+
+def test_lab_v21_is_green_where_expected(lab):
+    lab.load_preset(CURRENT)
+    status = {n: c.status for n, c in lab.check_cards.items()}
+    assert status == {"Left recursion": "ok", "Non-determinism": "ok", "Ambiguity": "ok", "LL(1)": "ok",
+                      "LR(0)": "problem", "SLR(1)": "ok", "LALR(1)": "ok", "CLR(1)": "ok"}
+    assert "188 conflict(s)" in lab.check_cards["LR(0)"].reason.text()
+    assert not lab.trees_box.isVisibleTo(lab)
+
+
+def test_lab_original_shows_the_comparison(lab):
+    lab.load_preset(ORIGINAL)
+    text = lab.compare_label.text()
+    assert "FIRST/FIRST clashes: original 2, v2.1 0." in text and "LL(1) conflicts: original 2, v2.1 0." in text
+    assert "LOOP_STMT" in lab.notes_label.text()
+
+
+@pytest.mark.parametrize("name", ["Ambiguous expression", "Dangling else"])
+def test_lab_ambiguity_tab_shows_both_trees(lab, name):
+    lab.load_preset(name)
+    lab.show_tab("Ambiguity")
+    QApplication.processEvents()
+    a = lab.report.ambiguity
+    assert a.verdict == LAB_AMBIGUOUS and lab.amb_verdict.text() == "AMBIGUOUS"
+    assert lab.trees_box.isVisibleTo(lab) and " ".join(a.sentence) in lab.amb_sentence.text()
+    for view in lab.tree_views:
+        assert _tree_leaves(view.topLevelItem(0)) == a.sentence      # each tree yields the sentence
+    shapes = [view.topLevelItem(0) for view in lab.tree_views]
+    assert _tree_leaves(shapes[0]) == _tree_leaves(shapes[1])
+
+
+def test_lab_left_recursion_and_factoring_tabs(lab):
+    lab.load_preset("Indirect left recursion")
+    html = lab.lr_view.toPlainText()
+    assert "INDIRECT: S => A => S" in html and "Substitute S into A" in html and "A' -> c A' | a d A' | ε" in html
+    lab.load_preset("Common prefix")
+    text = lab.factoring_view.toPlainText()
+    assert "Factor 'ID' out of S" in text and "S' -> ASSIGN E | LPAREN RPAREN" in text
+
+
+def test_lab_transformed_tab_and_copy(lab):
+    lab.load_preset("Left-recursive expression")
+    t = lab.report.transformed
+    assert lab.transformed_text.toPlainText() == t.grammar.to_text()
+    assert "0 conflicts" in lab.ll1_status.text() and not lab.ll1_conflicts.isVisibleTo(lab)
+    model = lab.first_follow_view.model()
+    assert [r[0] for r in model.rows] == t.grammar.nonterminals
+    lab.copy_button.click()
+    assert QApplication.clipboard().text() == t.grammar.to_text()
+    lab.load_preset("Dangling else")
+    assert "1 conflict(s) remain" in lab.ll1_status.text() and "ELSE" in lab.ll1_conflicts.toPlainText()
+
+
+def test_lab_grammar_errors_are_clear_and_hide_old_results(lab):
+    lab.load_preset("Common prefix")
+    lab.editor.setPlainText("S -> a B\nthis line is wrong\nB -> b")
+    assert lab.preset_box.currentText() == OWN_GRAMMAR
+    lab.analyze_button.click()
+    assert lab.showing_error and lab.report is None
+    assert lab.error_label.text().startswith("GRAMMAR ERROR at line 2")
+    assert lab.editor.textCursor().selectedText() == "this line is wrong"
+    lab.editor.setPlainText("S -> a B | a C\nB -> b\nC -> c")
+    lab.analyze_button.click()
+    assert not lab.showing_error and not lab.error_label.isVisibleTo(lab)
+    assert lab.report.name == "your own grammar"
+    assert lab.report.factoring.grammar.rules["S"] == [("a", "S'")]

@@ -1,7 +1,7 @@
 """Nexa Compiler Workbench: PySide6 main window (spec sections 16 and 19).
 
-Pages (a QStackedWidget): Dashboard -> Language Guide or Compiler; every page but the
-dashboard has a Home button.
+Pages (a QStackedWidget): Dashboard -> Language Guide, Compiler or Grammar Lab; every page
+but the dashboard has a Home button.
 
 Compiler page flow (as the instructor asked):
   1. pick a sample program (editable) or write your own code       -> left column
@@ -24,6 +24,7 @@ from .. import workbench as wb
 from ..grammar.nexa_grammar import GRAMMAR_VERSION
 from ..lexer import tokenize
 from .dashboard import DashboardPage, make_top_bar
+from .grammar_lab_page import GrammarLabPage
 from .guide_page import GuidePage
 from .lexical_panel import LexicalPanel
 from .syntax_panel import SyntaxPanel
@@ -72,12 +73,15 @@ class MainWindow(QMainWindow):
         self._build_compiler_page()
         self.dashboard = DashboardPage()
         self.guide = GuidePage()
+        self.lab = GrammarLabPage()
         self.pages = QStackedWidget()
-        for page in (self.dashboard, self.guide, self.compiler_page):
+        for page in (self.dashboard, self.guide, self.compiler_page, self.lab):
             self.pages.addWidget(page)
         self.setCentralWidget(self.pages)
         self.dashboard.open_guide.connect(self.show_guide)
         self.dashboard.open_compiler.connect(self.show_compiler)
+        self.dashboard.open_lab.connect(self.show_lab)
+        self.lab.home_requested.connect(self.show_dashboard)
         self.guide.home_requested.connect(self.show_dashboard)
         self.guide.try_code.connect(self.try_code)
 
@@ -95,7 +99,7 @@ class MainWindow(QMainWindow):
     @property
     def current_page(self) -> str:
         return {self.dashboard: "dashboard", self.guide: "guide",
-                self.compiler_page: "compiler"}[self.pages.currentWidget()]
+                self.compiler_page: "compiler", self.lab: "lab"}[self.pages.currentWidget()]
 
     def show_dashboard(self) -> None:
         self.pages.setCurrentWidget(self.dashboard)
@@ -106,6 +110,9 @@ class MainWindow(QMainWindow):
     def show_compiler(self) -> None:
         self.pages.setCurrentWidget(self.compiler_page)
         self.editor.setFocus()
+
+    def show_lab(self) -> None:
+        self.pages.setCurrentWidget(self.lab)
 
     def try_code(self, code: str) -> None:
         """'Try it' in the guide: open the compiler with this example as unsaved code."""
@@ -153,6 +160,10 @@ class MainWindow(QMainWindow):
             btn.clicked.connect(act.trigger)
             tb.addWidget(btn)
         tb.addStretch(1)
+        self.lab_button = QPushButton("Grammar Lab")
+        self.lab_button.setToolTip("Check left recursion, non-determinism and ambiguity of the grammar")
+        self.lab_button.clicked.connect(self.show_lab)
+        tb.addWidget(self.lab_button)
 
     def _build_body(self) -> None:
         self.editor = CodeEditor()

@@ -672,6 +672,31 @@ class LabTree:
         return (self.symbol, None if self.children is None else tuple(c.shape() for c in self.children))
 
 
+def tree_brackets(tree: LabTree) -> dict[int, tuple[str, int, int]]:
+    """id(node) -> (symbol, first leaf, last leaf + 1) for every non-terminal node. Two parse
+    trees of one sentence differ exactly where one has a bracket the other does not."""
+    out: dict[int, tuple[str, int, int]] = {}
+
+    def walk(node: LabTree, start: int) -> int:
+        if node.children is None:
+            return start + 1
+        end = start
+        for c in node.children:
+            end = walk(c, end)
+        out[id(node)] = (node.symbol, start, end)
+        return end
+
+    walk(tree, 0)
+    return out
+
+
+def differing_nodes(t1: LabTree, t2: LabTree) -> tuple[set[int], set[int]]:
+    """ids of the non-terminal nodes of t1 and of t2 whose bracket the other tree lacks."""
+    b1, b2 = tree_brackets(t1), tree_brackets(t2)
+    v1, v2 = set(b1.values()), set(b2.values())
+    return {i for i, v in b1.items() if v not in v2}, {i for i, v in b2.items() if v not in v1}
+
+
 def tree_from_leftmost(lab: LabGrammar, derivation: list[tuple[str, Alt]]) -> LabTree:
     """Build the parse tree of a leftmost derivation (list of productions in the order applied)."""
     root = LabTree(lab.start, [])

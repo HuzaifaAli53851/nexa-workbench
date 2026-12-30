@@ -186,3 +186,19 @@ QLabel[state="muted"] { color: #6B7280; }
 #badgeError { color: #B91C1C; background: #FEE2E2; }
 #badgeWarn { color: #B45309; background: #FEF3C7; }
 #noResults { color: #6B7280; font-size: 12pt; padding: 40px; }
+
+/* ----------------------------------------------------------- grammar lab */
+#checkCard { background: #F7F9FC; border: 1px solid #E2E8F0; border-left: 4px solid #E2E8F0; border-radius: 8px; }
+#checkCard[state="ok"] { background: #F0FDF4; border-left: 4px solid #15803D; }
+#checkCard[state="problem"] { background: #FEF2F2; border-left: 4px solid #B91C1C; }
+#checkCard[state="possible"] { background: #FFFBEB; border-left: 4px solid #B45309; }
+#checkTitle { font-size: 11pt; font-weight: 600; }
+#checkReason { color: #1F2937; }
+#checkBadge { border-radius: 6px; padding: 2px 8px; font-weight: 700; }
+#checkBadge[state="ok"] { color: #15803D; background: #DCFCE7; }
+#checkBadge[state="problem"] { color: #B91C1C; background: #FEE2E2; }
+#checkBadge[state="possible"] { color: #B45309; background: #FEF3C7; }
+#compareBox { background: #F7F9FC; border: 1px solid #E2E8F0; border-left: 4px solid #1E3A8A; border-radius: 8px; }
+#labError { background: #FEE2E2; border: 1px solid #FCA5A5; border-radius: 8px; padding: 8px 12px; }
+#labSentence { background: #F7F9FC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 8px 12px; }
+#labSummary { background: #FFFFFF; }
