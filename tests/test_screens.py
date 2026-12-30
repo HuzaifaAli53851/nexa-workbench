@@ -119,14 +119,14 @@ def test_cards_switch_pages_and_home_returns(win):
     assert win.current_page == "dashboard"
     QTest.mouseClick(win.dashboard.compiler_card, Qt.LeftButton)
     assert win.current_page == "compiler"
-    QTest.mouseClick(win.compiler_home_button, Qt.LeftButton)
+    QTest.mouseClick(win.sidebar.buttons["dashboard"], Qt.LeftButton)     # Home is in the sidebar
     assert win.current_page == "dashboard"
     QTest.mouseClick(win.dashboard.lab_card, Qt.LeftButton)
     assert win.current_page == "lab"
     QTest.mouseClick(win.lab.home_button, Qt.LeftButton)
     assert win.current_page == "dashboard"
     win.show_compiler()
-    QTest.mouseClick(win.lab_button, Qt.LeftButton)              # from the compiler page
+    QTest.mouseClick(win.sidebar.buttons["lab"], Qt.LeftButton)  # from the compiler page
     assert win.current_page == "lab"
 
 
@@ -138,8 +138,11 @@ def test_cards_work_from_keyboard(win):
 
 def test_every_page_but_dashboard_has_home_button(win):
     assert win.guide.home_button.text().endswith("Home")
-    assert win.compiler_home_button.text().endswith("Home")
     assert win.lab.home_button.text().endswith("Home")
+    # the compiler page has no top bar of its own: Home is the sidebar's first entry, on every page
+    for show in (win.show_compiler, win.show_guide, win.show_lab, win.show_dashboard):
+        show()
+        assert win.sidebar.isVisibleTo(win) and win.sidebar.buttons["dashboard"].text() == "Home"
     assert not [b for b in win.dashboard.findChildren(type(win.guide.home_button)) if "Home" in b.text()]
 
 

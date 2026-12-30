@@ -373,6 +373,53 @@ def semantic_status(result: RunResult) -> str:
     return f"ACCEPTED - 0 semantic errors{warn}"
 
 
+# ---------------------------------------------------------------- phase status
+@dataclass(frozen=True)
+class PhaseStatus:
+    """The badge of one compiler phase: state = ok | error | none (not run) | soon (does not exist yet)."""
+    state: str
+    count: int = 0          # errors (state "error"), or warnings (state "ok")
+    note: str = ""          # one line, e.g. "45 tokens, 0 errors"
+
+    @property
+    def badge(self) -> str:
+        return {"ok": "✓", "error": f"✗ {self.count}", "none": "–", "soon": "soon"}[self.state]
+
+
+def phase_status(result: RunResult, numbers=(1, 2, 3, 4, 5, 6)) -> dict[int, PhaseStatus]:
+    """Badges of the six phases for one run (GUI phase bar and `python -m nexa phases`).
+    result.method == "" means no parser was chosen: phases 2 and 3 have not run."""
+    lex = result.lex
+    out: dict[int, PhaseStatus] = {}
+    n_lex = len(lex.errors)
+    out[1] = PhaseStatus("error" if n_lex else "ok", n_lex,
+                         f"{len(lex.tokens)} tokens, {n_lex} lexical error{'s' if n_lex != 1 else ''}")
+    if not result.method:
+        out[2] = PhaseStatus("none", note="no parser chosen")
+    elif not lex.ok:
+        out[2] = PhaseStatus("none", note="not run: fix the lexical errors first")
+    elif result.accepted:
+        demo = ", prefer-shift demo" if result.prefer_shift else ""
+        out[2] = PhaseStatus("ok", note=f"ACCEPTED ({result.method}{demo})")
+    else:
+        n_syn = sum(1 for d in result.diagnostics if d.phase == "SYNTAX") or 1
+        out[2] = PhaseStatus("error", n_syn, f"REJECTED ({result.method})")
+    sem = result.semantic
+    if sem is None:
+        why = ("no parser chosen" if not result.method else
+               "not run: fix the lexical errors first" if not lex.ok else
+               "not run: the prefer-shift demo is not a real parse" if result.accepted else
+               "not run: the parser rejected the program")
+        out[3] = PhaseStatus("none", note=why)
+    else:
+        e, w = len(sem.errors), len(sem.warnings)
+        note = f"{e} semantic error{'s' if e != 1 else ''}, {w} warning{'s' if w != 1 else ''}"
+        out[3] = PhaseStatus("error", e, note) if e else PhaseStatus("ok", w, note)
+    for n in (4, 5, 6):
+        out[n] = PhaseStatus("soon", note="coming soon")
+    return {n: out[n] for n in numbers}
+
+
 def symbols_text(result: RunResult) -> str:
     """Scopes + symbol table + SEMANTIC diagnostics, as printed by `python -m nexa symbols`."""
     from .semantic.symbols import TABLE_HEADERS, symbol_row

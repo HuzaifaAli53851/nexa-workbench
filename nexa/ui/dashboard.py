@@ -67,7 +67,7 @@ class DashboardCard(QFrame):
         self.setObjectName("dashCard")
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)          # Tab to it, Enter/Space to open
-        self.setMinimumSize(340, 200)
+        self.setMinimumSize(300, 200)        # three cards + the sidebar fit a 1366 px screen
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.setAccessibleName(title)
         self.setAccessibleDescription(description)

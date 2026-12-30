@@ -52,6 +52,7 @@ def reset_window(w: MainWindow) -> MainWindow:
     w.lexical.only_used_box.setChecked(False)
     w.lexical.set_token_view("Table view")
     w.lexical.show_tab(w.lexical.TOKENS_TAB)
+    w.sidebar.set_collapsed(False)
     w.simulator.pause()
     w.simulator.set_mode("Line by line")
     w.simulator.show_side_panel(True)
@@ -438,7 +439,7 @@ def test_toolbar_and_diagram_tab_open_the_simulator_on_the_cursor_line(win):
     win.load_file(EXAMPLES / "01_basic.nx")
     win.show_compiler()
     win.editor.go_to(5, 3)
-    win.sim_button.click()
+    win.sidebar.buttons["simulator"].click()               # Tools > DFA Simulator
     sim = win.simulator
     assert win.current_page == "simulator" and sim.mode == "Line by line" and sim.line == 5 and sim.index == -1
     sim.back_btn.click()
@@ -705,7 +706,10 @@ def test_every_short_button_has_a_tooltip(win):
 
 
 # ------------------------------------------------------------------ 1366 x 768 (the target laptop screen)
-def at_laptop_size(win):
+def at_laptop_size(win, sidebar_collapsed=False):
+    # Part 1 of the phase layout: the old three columns only fit beside a collapsed sidebar
+    win.sidebar.set_collapsed(sidebar_collapsed)
+    QApplication.processEvents()          # let the layout take the new sidebar width before resizing
     win.show()
     win.resize(1366, 768)
     for _ in range(3):
@@ -741,7 +745,7 @@ def test_1366x768_dfa_diagram_tab_is_at_least_400px_tall(win):
 
 def test_1366x768_simulator_diagram_and_steps_have_room(win):
     win.load_file(EXAMPLES / "02_condition.nx")
-    at_laptop_size(win)
+    at_laptop_size(win, sidebar_collapsed=True)
     win.open_simulator(3)
     QApplication.processEvents()
     sim = win.simulator
@@ -753,10 +757,53 @@ def test_1366x768_columns_without_and_with_a_parser(win):
     from nexa.ui.main_window import EDITOR_MIN_WIDTH, SYNTAX_COMPACT_MAX
     win.load_file(EXAMPLES / "02_condition.nx")
     win.show_compiler()
-    at_laptop_size(win)
+    at_laptop_size(win, sidebar_collapsed=True)
     editor, lexical, syntax = win.splitter.sizes()
     assert syntax <= SYNTAX_COMPACT_MAX and editor >= EDITOR_MIN_WIDTH and lexical > syntax
     select_parser(win, "LL(1)")
     QApplication.processEvents()
     editor, lexical, syntax = win.splitter.sizes()
     assert syntax > SYNTAX_COMPACT_MAX and editor >= EDITOR_MIN_WIDTH
+
+
+# ------------------------------------------------------------------ navigation (sidebar)
+def test_sidebar_reaches_every_page_and_highlights_it(win):
+    from nexa.ui.phases import PHASES
+    win.load_file(EXAMPLES / "01_basic.nx")
+    sb = win.sidebar
+    expected = {"dashboard": "dashboard", "guide": "guide", "lab": "lab", "simulator": "simulator"}
+    expected.update({p.key: "compiler" for p in PHASES if p.available})
+    for key, page in expected.items():
+        sb.buttons[key].click()
+        assert win.current_page == page, key
+        assert sb.current == win.page_key
+    assert win.simulator.source == win.editor.toPlainText()        # the simulator runs the editor's code
+
+
+def test_sidebar_coming_soon_phases_are_disabled(win):
+    from nexa.ui.phases import COMING_SOON, PHASES
+    for p in PHASES:
+        b = win.sidebar.buttons[p.key]
+        assert b.isEnabled() == p.available
+        if not p.available:
+            assert COMING_SOON in b.toolTip()
+            assert b.badge == "soon"
+    assert [p.number for p in PHASES if not p.available] == [4, 5, 6]
+
+
+def test_sidebar_collapses_to_icons(win):
+    sb = win.sidebar
+    wide = sb.width()
+    sb.toggle_btn.click()
+    QApplication.processEvents()
+    assert sb.collapsed and sb.width() < wide and all(b.compact for b in sb.buttons.values())
+    assert all(b.toolTip() for b in sb.buttons.values())               # icons explain themselves
+    sb.toggle_btn.click()
+    assert not sb.collapsed and sb.width() == wide
+
+
+def test_sidebar_phase_badges_follow_the_results(win):
+    win.load_file(EXAMPLES / "invalid" / "lexical_errors.nx")
+    assert win.sidebar.buttons["phase1"].badge == "✗ 4"
+    win.load_file(EXAMPLES / "01_basic.nx")
+    assert win.sidebar.buttons["phase1"].badge == "✓" and win.sidebar.buttons["phase2"].badge == "–"

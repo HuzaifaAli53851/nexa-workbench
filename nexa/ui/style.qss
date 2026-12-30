@@ -219,3 +219,12 @@ QTabBar::tab { min-width: 90px; }
 /* Lexical Analysis: the Tokens tab (the first) shows its error / warning count in colour */
 QTabBar#lexTabs[state="error"]::tab:first { color: #B91C1C; font-weight: 600; }
 QTabBar#lexTabs[state="warn"]::tab:first { color: #B45309; font-weight: 600; }
+
+/* ---------- navigation: sidebar and phase bar (nexa/ui/nav.py) ---------- */
+#sidebar { background: #F7F9FC; border-right: 1px solid #E2E8F0; }
+#navTitle { color: #1E3A8A; }
+#navSection { color: #9CA3AF; padding-left: 10px; }
+#navToggle { min-width: 28px; max-width: 28px; padding: 2px; border: 1px solid #E2E8F0; border-radius: 6px;
+             background: #FFFFFF; color: #1E3A8A; font-weight: 700; }
+#phaseBar { background: #FFFFFF; border-bottom: 1px solid #E2E8F0; }
+#phaseArrow { color: #9CA3AF; }

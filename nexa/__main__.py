@@ -12,6 +12,7 @@ Examples
   python -m nexa states --parser "SLR(1)" [--state N] [--find TEXT]   # LR item sets + transitions
   python -m nexa dfa [examples/01_basic.nx]               # lexer DFA edges (+ path per lexeme)
   python -m nexa dfa FILE --line N [--explain]            # step table of one line (+ plain English)
+  python -m nexa phases examples/02_condition.nx [--parser "LL(1)"]   # the six phase badges
   python -m nexa lr0-report [--out FILE]   # LR(0) prefer-shift experiment -> docs/LR0_PREFER_SHIFT_RESULTS.md
   python -m nexa ast examples/03_array_function.nx [--parser "LALR(1)"]   # abstract syntax tree
   python -m nexa symbols examples/03_array_function.nx   # scopes, symbol table, SEMANTIC errors
@@ -271,6 +272,20 @@ def cmd_analyze(args) -> int:
     return 0
 
 
+def cmd_phases(args) -> int:
+    """The six phase badges, as in the GUI's phase bar."""
+    from .ui.phases import PHASES
+    source = _read(args.file)
+    result = wb.run(source, args.parser, prefer_shift=args.prefer_shift) if args.parser else \
+        wb.RunResult("", tokenize(source))
+    _hr(f"PHASES  ({args.file}, parser: {args.parser or 'none'})")
+    status = wb.phase_status(result)
+    for p in PHASES:
+        st = status[p.number]
+        print(f"  {p.glyph} {p.name:<40} {st.badge:<6} {st.note}")
+    return 0 if all(s.state != "error" for s in status.values()) else 1
+
+
 def cmd_lr0_report(args) -> int:
     paths = sorted((PROJECT_ROOT / "examples").glob("*.nx"))
     rows = wb.lr0_prefer_shift_report(paths)
@@ -321,6 +336,12 @@ def main(argv=None) -> int:
     d.add_argument("--explain", action="store_true",
                    help="with --line N: one plain-English sentence per step (the simulator's explanations)")
     d.set_defaults(func=cmd_dfa)
+    ph = sub.add_parser("phases", help="status badge of each compiler phase (as in the GUI phase bar)")
+    ph.add_argument("file")
+    ph.add_argument("--parser", default=None, choices=wb.PARSER_METHODS,
+                    help="the parser for phases 2 and 3 (default: none, as in the GUI before choosing one)")
+    ph.add_argument("--prefer-shift", action="store_true", help="LR(0) demo only")
+    ph.set_defaults(func=cmd_phases)
     lr0 = sub.add_parser("lr0-report", help="LR(0) prefer-shift experiment on every example; writes a Markdown report")
     lr0.add_argument("--out", help="output file (default: docs/LR0_PREFER_SHIFT_RESULTS.md)")
     lr0.set_defaults(func=cmd_lr0_report)

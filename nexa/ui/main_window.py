@@ -17,7 +17,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QLabel, QMainWindow, QMessageBox,
+from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
                                QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import workbench as wb
@@ -28,6 +28,7 @@ from .grammar_lab_page import GrammarLabPage
 from .guide_page import GuidePage
 from .dfa_sim_page import DfaSimulatorPage
 from .lexical_panel import LexicalPanel
+from .nav import Sidebar
 from .syntax_panel import SyntaxPanel
 from .widgets import CodeEditor, ElidedLabel
 
@@ -101,7 +102,18 @@ class MainWindow(QMainWindow):
         self.simulator.back_requested.connect(self.show_compiler)
         for page in (self.dashboard, self.guide, self.compiler_page, self.lab, self.simulator):
             self.pages.addWidget(page)
-        self.setCentralWidget(self.pages)
+        # the sidebar is on every page (the splash screen is a separate window)
+        self.sidebar = Sidebar()
+        self.sidebar.navigate.connect(self.navigate)
+        self.pages.currentChanged.connect(lambda _i: self._sync_sidebar())
+        central = QWidget()
+        cl = QHBoxLayout(central)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(0)
+        cl.addWidget(self.sidebar)
+        cl.addWidget(self.pages, 1)
+        self.setCentralWidget(central)
+        self._sync_sidebar()
         self.dashboard.open_guide.connect(self.show_guide)
         self.dashboard.open_compiler.connect(self.show_compiler)
         self.dashboard.open_lab.connect(self.show_lab)
@@ -125,6 +137,32 @@ class MainWindow(QMainWindow):
         return {self.dashboard: "dashboard", self.guide: "guide",
                 self.compiler_page: "compiler", self.lab: "lab",
                 self.simulator: "simulator"}[self.pages.currentWidget()]
+
+    def navigate(self, key: str) -> None:
+        """A sidebar entry: dashboard | guide | phase1..phase6 | lab | simulator."""
+        if key == "dashboard":
+            self.show_dashboard()
+        elif key == "guide":
+            self.show_guide()
+        elif key == "lab":
+            self.show_lab()
+        elif key == "simulator":
+            self.open_simulator(0)
+        elif key.startswith("phase"):
+            self.show_phase(int(key[5:]))
+        self._sync_sidebar()
+
+    def show_phase(self, number: int) -> None:
+        self.show_compiler()
+
+    @property
+    def page_key(self) -> str:
+        """The sidebar key of the page on screen."""
+        page = self.current_page
+        return {"compiler": "phase1"}.get(page, page)
+
+    def _sync_sidebar(self) -> None:
+        self.sidebar.set_current(self.page_key)
 
     def show_dashboard(self) -> None:
         self.pages.setCurrentWidget(self.dashboard)
@@ -171,7 +209,9 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.splitter, 1)
 
     def _build_toolbar(self) -> None:
-        bar, tb, self.compiler_home_button = make_top_bar("Compiler", self.show_dashboard)
+        bar, tb, home = make_top_bar("Compiler", self.show_dashboard)
+        tb.removeWidget(home)            # Home, Grammar Lab and the DFA Simulator are in the sidebar
+        home.deleteLater()
         self.compiler_bar = bar
         sample_label = QLabel("Example:")
         sample_label.setToolTip("Load one of the sample programs (examples/*.nx)")
@@ -199,16 +239,6 @@ class MainWindow(QMainWindow):
             btn.clicked.connect(act.trigger)
             tb.addWidget(btn)
         tb.addStretch(1)
-        self.sim_button = QPushButton("Open DFA Simulator ▶")
-        self.sim_button.setObjectName("primaryButton")
-        self.sim_button.setToolTip("Step through the lexer DFA character by character "
-                                   "(one line, or the whole program)")
-        self.sim_button.clicked.connect(lambda: self.open_simulator(0))
-        tb.addWidget(self.sim_button)
-        self.lab_button = QPushButton("Grammar Lab")
-        self.lab_button.setToolTip("Check left recursion, non-determinism and ambiguity of the grammar")
-        self.lab_button.clicked.connect(self.show_lab)
-        tb.addWidget(self.lab_button)
 
     def _build_body(self) -> None:
         self.editor = CodeEditor()
@@ -267,6 +297,8 @@ class MainWindow(QMainWindow):
         lines += [d.line for d in semantic if not d.is_warning and d.line]
         self.editor.highlight_spans([])
         self.editor.highlight_lines(lines, [d.line for d in semantic if d.is_warning and d.line])
+        self.phase_status = wb.phase_status(result)
+        self.sidebar.set_phase_badges(self.phase_status)
 
     def _symbol_picked(self, spans: list) -> None:
         """Symbol Table row clicked: mark its declaration and every use, and show the declaration."""
