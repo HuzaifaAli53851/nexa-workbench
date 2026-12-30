@@ -57,6 +57,8 @@ python -m nexa grammar                                           # productions, 
 python -m nexa table                                             # LL(1) predictive table
 python -m nexa states --parser "CLR(1)" --state 12               # LR item sets with transitions (also --find TEXT)
 python -m nexa lr0-report                                        # LR(0) prefer-shift experiment -> docs/LR0_PREFER_SHIFT_RESULTS.md
+python -m nexa dfa examples/01_basic.nx --line 3                 # the DFA, character by character, on line 3
+python -m nexa dfa examples/01_basic.nx --all                    # whole program + per-line summary + visit/edge counts
 python -m nexa ast examples/03_array_function.nx                 # abstract syntax tree (--parser to pick the parser)
 python -m nexa symbols examples/03_array_function.nx             # scopes, symbol table, SEMANTIC errors/warnings
 python -m nexa symbols examples/invalid/semantic_errors.nx       # one of each semantic error, exit code 1
@@ -91,6 +93,30 @@ Results for the two Nexa grammars:
 | ![summary](docs/screenshots/p_lab_summary_original.png) | ![ambiguity](docs/screenshots/t_lab_ambiguity.png) |
 | **Left recursion (indirect)** | **Transformed (left-recursive expression)** |
 | ![left recursion](docs/screenshots/r_lab_left_recursion.png) | ![transformed](docs/screenshots/v_lab_transformed.png) |
+
+## DFA simulation (line by line, or the whole program)
+
+`nexa/dfa_sim.py` replays the lexer DFA one character at a time. It uses only the DFA data in `nexa/lexer.py`
+and the lexer's rules: maximal munch, no back-tracking, and the same errors and recovery. Tests check that the replay
+gives exactly the lexer's tokens and errors for every example. Each step records the line:column, the
+character (space ␣, tab →, newline ↵), its class, the states before and after, and the action: `continue`,
+`skip whitespace`, `accept INT_LIT '20'`, `keyword check: 'NUM' is a reserved word -> NUM`,
+`comment discarded`, or `ERROR: <the lexer's message>`.
+
+In the Lexical Analysis panel, **Focus DFA** sets the diagram beside the simulation. Two modes are available:
+**Line by line** steps through one line; its line selector follows the editor's cursor. **Overall** steps from the
+first character to the last without stopping between lines. Both modes have |< Reset, < Prev, Next >, > Play / Pause,
+a speed slider and >| End. While stepping, the diagram shows the current state and the edge just taken in orange
+and earlier states in light orange. A stuck state turns red. The editor marks the current character, and the
+tokens recognized so far are listed below. The per-line summary is always visible: the tokens, states and errors of
+each line. Click a line to step through it. Each used edge shows how often it was taken (×n). Hover a state to
+see its visit count.
+
+| Line by line (inside a string) | Overall (crossing from line 2 to line 3) |
+|---|---|
+| ![line by line](docs/screenshots/dfa_a_line_by_line.png) | ![overall](docs/screenshots/dfa_b_overall_line_boundary.png) |
+| **Per-line summary** | **Error line: stuck in SBADNUM** |
+| ![summary](docs/screenshots/dfa_c_per_line_summary.png) | ![error](docs/screenshots/dfa_d_error_line.png) |
 
 ## AST and symbol table
 

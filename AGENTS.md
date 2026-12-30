@@ -29,6 +29,7 @@ matter more than features.
 main.py                      GUI entry point
 nexa/tokens.py               token types, 42 reserved words, categories
 nexa/lexer.py                table-driven DFA lexer (TRANSITIONS / ACCEPTING are data)
+nexa/dfa_sim.py              character-by-character DFA replay (line / whole program), summary, counts [done]
 nexa/grammar/nexa_grammar.py frozen grammar v2.1 (single source of truth)
 nexa/grammar/grammar.py      Grammar, nullable, FIRST, FOLLOW, validation
 nexa/grammar/analysis.py     Grammar Lab: left recursion, left factoring, ambiguity (on copies only)
@@ -43,7 +44,7 @@ nexa/ast_builder.py          parse tree -> AST, ...Tail chains folded left to ri
 nexa/semantic/symbols.py     Scope, Symbol, SymbolTable
 nexa/semantic/analyzer.py    declaration checks -> SEMANTIC diagnostics (no type checking yet) [done]
 nexa/workbench.py            pipeline used by both CLI and GUI
-nexa/__main__.py             CLI: run | tokens | grammar | table | states | dfa | lr0-report | analyze | ast | symbols
+nexa/__main__.py             CLI: run | tokens | grammar | table | states | dfa [--line N | --all] | lr0-report | analyze | ast | symbols
 nexa/ui/                     PySide6 pages (splash, dashboard, guide, compiler, grammar lab), theme.py + style.qss, highlighter
 examples/*.nx                valid programs; examples/invalid/*.nx must be rejected (lexer, parser or semantic checks)
 tests/                       pytest
