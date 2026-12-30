@@ -349,3 +349,49 @@ def lr0_prefer_shift_markdown(rows: list[PreferShiftRow]) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- grammar lab
+# Left recursion, non-determinism and ambiguity checks (nexa/grammar/analysis.py) on the
+# frozen grammar or on any grammar typed in the lab. The frozen grammar is only read.
+_lab_cache: dict[tuple, object] = {}
+_LAB_CACHE_SIZE = 32
+
+
+def lab_presets():
+    from .grammar.presets import PRESETS
+    return PRESETS
+
+
+def lab_report(text: str, name: str = "", max_length: int | None = None,
+               time_limit: float | None = None, notes: tuple[str, ...] = ()):
+    """Analyse grammar text (raises GrammarTextError). Results are cached per text and limits."""
+    from .grammar.analysis import DEFAULT_MAX_LENGTH, DEFAULT_TIME_LIMIT, LabGrammar, analyze, parse_grammar_text
+    max_length = DEFAULT_MAX_LENGTH if max_length is None else max_length
+    time_limit = DEFAULT_TIME_LIMIT if time_limit is None else time_limit
+    key = (text, name, max_length, time_limit, notes)
+    if key in _lab_cache:
+        return _lab_cache[key]
+    lab = parse_grammar_text(text)
+    frozen = LabGrammar.from_grammar(grammar())
+    tables = (ll1_table(), lr_tables()) if lab.same_as(frozen) else None   # reuse the cached tables
+    report = analyze(lab, name, max_length, time_limit, tables)
+    report.notes[:0] = list(notes)
+    if len(_lab_cache) >= _LAB_CACHE_SIZE:
+        _lab_cache.pop(next(iter(_lab_cache)))
+    _lab_cache[key] = report
+    return report
+
+
+def lab_preset_report(preset_name: str, max_length: int | None = None, time_limit: float | None = None):
+    from .grammar.presets import get_preset
+    p = get_preset(preset_name)
+    return lab_report(p.text, p.name, max_length, time_limit, p.notes)
+
+
+def lab_original_vs_current(max_length: int | None = None, time_limit: float | None = None) -> list[str]:
+    """'Original spec -> v2.1' comparison lines."""
+    from .grammar.analysis import compare_reports
+    from .grammar.presets import CURRENT, ORIGINAL
+    return compare_reports(lab_preset_report(ORIGINAL, max_length, time_limit),
+                           lab_preset_report(CURRENT, max_length, time_limit))
