@@ -146,7 +146,6 @@ class LexicalPanel(QWidget):
         su.addWidget(self.summary, 1)
 
         self.tabs = QTabWidget()
-        self.tabs.tabBar().setObjectName("lexTabs")
         self.tabs.addTab(tok_box, "Tokens")
         self.tabs.addTab(err_box, "Errors (0)")
         self.tabs.addTab(dfa_box, "DFA Diagram")

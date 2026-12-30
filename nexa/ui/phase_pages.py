@@ -100,12 +100,13 @@ class ComingSoonPage(QWidget):
         self.status.setFont(theme.ui_font(16, bold=True))
         self.description = QLabel(phase.topics)
         self.description.setWordWrap(True)
-        self.description.setFont(theme.ui_font(11))
+        self.description.setAlignment(Qt.AlignHCenter)   # centred text, full width: a wrapped label
+        self.description.setFont(theme.ui_font(11))      # given AlignHCenter in the layout is clipped
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 16, 16, 16)
         lay.setSpacing(8)
         lay.addWidget(title)
         lay.addSpacing(32)
         lay.addWidget(self.status, 0, Qt.AlignHCenter)
-        lay.addWidget(self.description, 0, Qt.AlignHCenter)
+        lay.addWidget(self.description)
         lay.addStretch(1)

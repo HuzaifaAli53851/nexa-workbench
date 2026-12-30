@@ -20,7 +20,7 @@ from ..grammar.grammar import EPSILON
 from ..grammar.presets import ORIGINAL
 from . import theme
 from .dashboard import make_top_bar
-from .widgets import SimpleTableModel, fit_columns, make_table_view, mono_font
+from .widgets import ElidedLabel, SimpleTableModel, fit_columns, make_table_view, mono_font
 
 OWN_GRAMMAR = "(your own grammar)"
 TAB_TITLES = ["Summary", "Left Recursion", "Left Factoring", "Ambiguity", "Transformed"]
@@ -131,13 +131,16 @@ class GrammarLabPage(QWidget):
         self.report: LabReport | None = None
         self._loading = False
         bar, bar_lay, self.home_button = make_top_bar("Grammar Lab", self.home_requested.emit)
-        bar_lay.addWidget(QLabel("Check left recursion, non-determinism and ambiguity of a grammar"))
-        bar_lay.addStretch(1)
+        subtitle = ElidedLabel("Check left recursion, non-determinism and ambiguity of a grammar", mode=Qt.ElideRight)
+        subtitle.setMinimumWidth(60)            # elides (full text in the tooltip) instead of widening the window
+        bar_lay.addWidget(subtitle, 1)
 
         # ---------------- left: preset + grammar text + Analyze
         self.preset_box = QComboBox()
         for p in wb.lab_presets():
             self.preset_box.addItem(p.name)
+        self.preset_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.preset_box.setMinimumContentsLength(14)     # long preset names scroll in the list, not widen the page
         self.preset_box.addItem(OWN_GRAMMAR)
         self.preset_box.activated.connect(self._preset_chosen)
         self.preset_desc = QLabel()
@@ -182,8 +185,11 @@ class GrammarLabPage(QWidget):
         row.addWidget(self.length_box)
         row.addWidget(QLabel("terminals"))
         row.addStretch(1)
-        row.addWidget(self.analyze_button)
         lv.addLayout(row)
+        go = QHBoxLayout()                      # its own row: the pane fits beside the sidebar at 1366 x 768
+        go.addStretch(1)
+        go.addWidget(self.analyze_button)
+        lv.addLayout(go)
 
         # ---------------- right: tabs
         self.tabs = QTabWidget()
@@ -202,6 +208,7 @@ class GrammarLabPage(QWidget):
                                  "Fix it and press Analyze to see the results.")
         self.error_page.setObjectName("placeholder")
         self.error_page.setAlignment(Qt.AlignCenter)
+        self.error_page.setWordWrap(True)
         self.error_page.setFont(theme.ui_font(13))
         self.right_stack = QStackedWidget()
         self.right_stack.addWidget(self.tabs)
@@ -326,11 +333,11 @@ class GrammarLabPage(QWidget):
         head = QHBoxLayout()
         t = QLabel("Grammar after removing left recursion and left factoring")
         t.setObjectName("exampleTitle")
+        t.setWordWrap(True)                     # titles wrap: the Lab fits beside the sidebar at 1366 x 768
         self.copy_button = QPushButton("Copy grammar")
         self.copy_button.clicked.connect(self.copy_grammar)
-        head.addWidget(t)
-        head.addStretch(1)
-        head.addWidget(self.copy_button)
+        head.addWidget(t, 1)
+        head.addWidget(self.copy_button, 0, Qt.AlignTop)
         self.transformed_text = QPlainTextEdit()
         self.transformed_text.setObjectName("labTransformed")
         self.transformed_text.setReadOnly(True)
@@ -350,6 +357,7 @@ class GrammarLabPage(QWidget):
         right = QVBoxLayout()
         ff = QLabel("FIRST / FOLLOW of the transformed grammar")
         ff.setObjectName("exampleTitle")
+        ff.setWordWrap(True)
         self.first_follow_view = make_table_view()
         self.first_follow_view.setWordWrap(True)
         right.addWidget(ff)

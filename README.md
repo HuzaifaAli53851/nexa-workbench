@@ -41,8 +41,8 @@ the real lexer on each line, so the colours always match what the compiler sees.
 | Splash | Dashboard |
 |---|---|
 | ![splash](docs/screenshots/k_splash.png) | ![dashboard](docs/screenshots/l_dashboard.png) |
-| **Learn Nexa** | **Compiler (LALR(1))** |
-| ![guide](docs/screenshots/m_language_guide.png) | ![compiler](docs/screenshots/n_compiler_lalr1.png) |
+| **Learn Nexa** | **Compiler, phase 2 (LL(1))** |
+| ![guide](docs/screenshots/m_language_guide.png) | ![compiler](docs/screenshots/phase_2_syntax_ll1.png) |
 
 ### Terminal commands (everything in the GUI is also here)
 
@@ -158,15 +158,19 @@ The compiler page is designed for a 1366 × 768 laptop screen first (and checked
   why (no parser, lexical errors, the parser rejected the program, or the LR(0) prefer-shift demo).
 * Tables use at least 10 pt and section titles 12 pt bold. Every short button has a tooltip.
 
-| No parser selected (narrow Syntax column) | LL(1) selected |
+All screenshots at 1366 × 768:
+
+| ① Lexical Analysis | ② Syntax Analysis (LL(1), Stack Trace) |
 |---|---|
-| ![no parser](docs/screenshots/layout_a_no_parser.png) | ![ll1](docs/screenshots/layout_b_ll1.png) |
-| **DFA Diagram tab** | **Line Summary tab** |
-| ![dfa tab](docs/screenshots/layout_c_dfa_diagram_tab.png) | ![line summary](docs/screenshots/layout_d_line_summary_tab.png) |
+| ![phase 1](docs/screenshots/phase_1_lexical.png) | ![phase 2](docs/screenshots/phase_2_syntax_ll1.png) |
+| **③ Semantic Analysis & IC (semantic_errors.nx, Symbol Table)** | **④ Coming soon** |
+| ![phase 3](docs/screenshots/phase_3_semantic.png) | ![phase 4](docs/screenshots/phase_4_coming_soon.png) |
+| **Sidebar collapsed to icons** | **DFA Simulator** |
+| ![collapsed](docs/screenshots/phase_5_sidebar_collapsed.png) | ![simulator](docs/screenshots/phase_6_dfa_simulator.png) |
+| **Grammar Lab** | **Simulator: an error step (stuck in SBADNUM)** |
+| ![lab](docs/screenshots/phase_7_grammar_lab.png) | ![error](docs/screenshots/sim_c_error_step.png) |
 | **Simulator: Line by line, inside a string** | **Simulator: Overall, crossing from line 3 to line 4** |
 | ![line by line](docs/screenshots/sim_a_line_by_line_mid_line.png) | ![overall](docs/screenshots/sim_b_overall_line_boundary.png) |
-| **Simulator: an error step (stuck in SBADNUM)** | **Tokens tab with lexical errors** |
-| ![error](docs/screenshots/sim_c_error_step.png) | ![errors](docs/screenshots/layout_e_tokens_with_errors.png) |
 
 ## AST and symbol table (phase 3)
 
@@ -175,11 +179,7 @@ it) and the **Symbol Table** (scope tree and table; click a scope to filter, cli
 and every use in the editor). **Semantic Errors (n)** lists the SEMANTIC errors (red) and warnings (yellow); click
 one to jump to it. Lexical errors stay on the phase 1 page.
 
-| AST | Symbol Table |
-|---|---|
-| ![ast](docs/screenshots/x_ast_tab.png) | ![symbol table](docs/screenshots/y_symbol_table_tab.png) |
-| **Row click marks declaration + uses** | **semantic_errors.nx** |
-| ![uses](docs/screenshots/y1_symbol_table_highlights_uses.png) | ![semantic errors](docs/screenshots/z_semantic_errors.png) |
+See the phase 3 screenshot above.
 
 ## Status (milestone 2 + UI + Grammar Lab + AST and symbol table)
 

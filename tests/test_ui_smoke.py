@@ -551,7 +551,7 @@ def test_dfa_sim_current_character_is_marked_on_the_big_line(win):
     sim = win.simulator
     for _ in range(6):
         sim.next()                                           # 'g' of age is current, 'a' is the lexeme so far
-    text = sim.line_view.text()
+    text = sim.line_view.text().replace("\u200b", "")       # break opportunities between characters
     assert "text-decoration:underline\">g</span>" in text
     assert f"color:#9CA3AF\">N</span>" in text              # already read: greyed
 
@@ -594,7 +594,7 @@ def test_dfa_sim_overall_mode_crosses_lines(win):
     sim.next_btn.click()                                     # no stop: straight into line 3
     assert (sim.current_step.line, sim.current_step.column) == (3, 1)
     assert sim.progress.text().endswith("- line 3") and sim.line_spin.value() == 3
-    assert dfa.node_color("SID") == "current" and "UM&nbsp;age" in sim.line_view.text()
+    assert dfa.node_color("SID") == "current" and "UM&nbsp;age" in sim.line_view.text().replace("\u200b", "")
     assert "<BEGIN>" in sim.tokens_found
     # switching back keeps the character: line 3, column 1
     sim.set_mode("Line by line")
@@ -924,3 +924,26 @@ def test_token_pairs_use_one_textbook_form_everywhere(win):
     win.open_simulator(3)
     win.simulator.end()                                  # run the line to its end: FINISH is found
     assert "<FINISH>" in win.simulator.tokens_found and not any("<FINISH," in p for p in win.simulator.tokens_found)
+
+
+@pytest.mark.parametrize("size", [(1366, 768), (1920, 1080)])
+def test_every_page_fits_the_screen_with_the_sidebar_open(win, size):
+    select_parser(win, "LALR(1)")
+    win.load_file(EXAMPLES / "invalid" / "semantic_errors.nx")
+    win.sidebar.set_collapsed(False)
+    win.show()
+    for key, btn in win.sidebar.buttons.items():
+        if not btn.isEnabled():
+            continue
+        btn.click()
+        for _ in range(2):              # a page may fill itself on its first show (the Lab analyses)
+            QApplication.processEvents()
+            win.resize(*size)
+        for _ in range(3):
+            QApplication.processEvents()
+        assert (win.width(), win.height()) == size, key
+    win.navigate("phase3")
+    win.semantic.show_tab(win.semantic.ERRORS_TAB)
+    QApplication.processEvents()
+    view = win.semantic.errors_view
+    assert view.viewport().height() / view.verticalHeader().defaultSectionSize() >= 8

@@ -154,6 +154,8 @@ class DfaSimulatorPage(QWidget):
         self.line_view.setFont(mono_font(18))
         self.line_view.setObjectName("simLine")
         self.line_view.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.line_view.setWordWrap(True)        # a long line folds (between any two characters, see
+                                                # _paint_line) instead of widening the window
 
         # ---- "What is happening"
         self.what = QLabel()
@@ -524,7 +526,10 @@ class DfaSimulatorPage(QWidget):
                 cell = f'<span style="color:#9CA3AF">{cell}</span>'
             parts.append(cell)
         self.line_view.setText(f'<span style="color:{theme.MUTED}">{line:>3}&nbsp;</span>'
-                               + ("".join(parts) or "&nbsp;"))
+                               + (ZWSP.join(parts) or "&nbsp;"))
+
+
+ZWSP = "\u200b"      # zero-width space: lets a long line break between any two characters
 
 
 def _usage(run: dfa_sim.DfaRun):
