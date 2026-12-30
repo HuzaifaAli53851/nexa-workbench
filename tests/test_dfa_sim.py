@@ -64,7 +64,7 @@ def test_per_line_summary():
     assert [ls.line for ls in run.lines] == list(range(1, len(source_lines(text)) + 1))
     l1, l3 = run.lines[0], run.lines[2]
     assert l1.tokens == [] and l1.states == ["S0", "SSLASH", "SCOMMENT"]
-    assert l3.tokens_text == "<NUM, NUM> <ID, age> <ASSIGN, :=> <INT_LIT, 20> <TERMINATOR, />"
+    assert l3.tokens_text == "<NUM> <ID, age> <ASSIGN> <INT_LIT, 20> <TERMINATOR>"
     assert l3.states == ["S0", "SID", "SASSIGN", "SASSIGN_END", "SINT", "SSLASH"]
     assert run.steps[l3.first_step].line == 3 and run.steps[l3.first_step].column == 1
     assert l3.steps == 14 and l3.errors == []
@@ -196,7 +196,7 @@ def test_cli_dfa_line(capsys):
     out = capsys.readouterr().out
     assert "Line 3: NUM age := 20/" in out
     assert "  3    M     letter      SID      SID          keyword check: 'NUM' is a reserved word -> NUM" in out
-    assert "14 steps.  Tokens: <NUM, NUM> <ID, age> <ASSIGN, :=> <INT_LIT, 20> <TERMINATOR, />" in out
+    assert "14 steps.  Tokens: <NUM> <ID, age> <ASSIGN> <INT_LIT, 20> <TERMINATOR>" in out
     assert main(["dfa", str(ROOT / "examples" / "invalid" / "lexical_errors.nx"), "--line", "2"]) == 1
     assert "ERROR: malformed numeric literal '12abc'" in capsys.readouterr().out
     assert main(["dfa", str(ROOT / "examples" / "01_basic.nx"), "--line", "99"]) == 2
@@ -223,3 +223,60 @@ def test_cli_dfa_without_options_is_unchanged(capsys):
     out = capsys.readouterr().out
     assert "DFA PATH PER LEXEME" in out and "STEP" not in out and "PER-LINE SUMMARY" not in out
     assert "    3:5    age: S0 -> SID x3 -> accept ID" in out
+
+
+# ------------------------------------------------------------------ plain-English explanations
+from nexa.dfa_sim import explain, explain_report  # noqa: E402
+
+
+def _explained(line: str) -> list[str]:
+    return [explain(s) for s in dfa_steps_for_line(line, 1)]
+
+
+def test_explain_reading_an_integer_and_accepting_it():
+    texts = _explained("NUM marks := 85/")
+    assert texts[13] == "Reading '8' (a digit). State S0 → SINT: reading an integer."
+    assert texts[14] == ("Reading '5' (a digit). State SINT → SINT: still reading an integer. "
+                         "Next character '/' (a slash) has no move from SINT, and SINT is accepting "
+                         "→ token <INT_LIT, 85> recognized. Back to S0.")
+    assert texts[3] == "Skipping ' ' (a space): whitespace only separates tokens. The DFA stays in S0."
+    assert "'NUM' is a reserved word, so token <NUM> recognized" in texts[2]
+    assert "'marks' is not a reserved word, so token <ID, marks> recognized" in texts[8]
+
+
+def test_explain_comment_and_end_of_input():
+    texts = _explained("// hi.")
+    assert texts[3] == "Reading 'h' (a letter) inside a comment: SCOMMENT → SCOMMENT (comments are ignored)."
+    assert texts[-1].endswith("The input ends here, and SCOMMENT is accepting: "
+                              "the comment ends and is discarded (no token). Back to S0.")
+
+
+def test_explain_errors():
+    texts = _explained("NUM a := 12abc/")
+    assert "ERROR: '12abc' - a letter cannot follow a number (state SBADNUM)." in texts[13]
+    assert _explained("#")[0].startswith("ERROR: '#' cannot start any token (state SERR).")
+    assert "ERROR: '5.' - a digit must follow the '.' (state SDOT)." in _explained("5.")[-1]
+
+
+def test_explain_newline_and_every_step_has_text():
+    steps = simulate("BEGIN\nFINISH").steps
+    newline = next(s for s in steps if s.is_newline)
+    assert explain(newline).startswith("End of line 1: the newline is skipped")
+    for ex in sorted((ROOT / "examples").glob("*.nx")):
+        for s in simulate(ex.read_text(encoding="utf-8")).steps:
+            assert explain(s)
+
+
+def test_cli_dfa_line_explain():
+    out = explain_report("NUM a/", 1)
+    assert out.splitlines()[0] == "  1. col 1   Reading 'N' (a letter). State S0 → SID: reading an identifier or keyword."
+    assert explain_report("\n", 1) == "  (empty line: no steps)"
+
+
+def test_cli_dfa_explain_flag(capsys):
+    from nexa.__main__ import main as cli_main
+    rc = cli_main(["dfa", str(ROOT / "examples" / "invalid" / "lexical_errors.nx"), "--line", "2", "--explain"])
+    out = capsys.readouterr().out
+    assert rc == 1 and "WHAT IS HAPPENING" in out
+    assert "ERROR: '12abc' - a letter cannot follow a number (state SBADNUM)." in out
+    assert cli_main(["dfa", "--explain"]) == 2

@@ -26,6 +26,7 @@ from ..lexer import tokenize
 from .dashboard import DashboardPage, make_top_bar
 from .grammar_lab_page import GrammarLabPage
 from .guide_page import GuidePage
+from .dfa_sim_page import DfaSimulatorPage
 from .lexical_panel import LexicalPanel
 from .syntax_panel import SyntaxPanel
 from .widgets import CodeEditor, ElidedLabel
@@ -79,7 +80,9 @@ class MainWindow(QMainWindow):
         self.guide = GuidePage()
         self.lab = GrammarLabPage()
         self.pages = QStackedWidget()
-        for page in (self.dashboard, self.guide, self.compiler_page, self.lab):
+        self.simulator = DfaSimulatorPage()
+        self.simulator.back_requested.connect(self.show_compiler)
+        for page in (self.dashboard, self.guide, self.compiler_page, self.lab, self.simulator):
             self.pages.addWidget(page)
         self.setCentralWidget(self.pages)
         self.dashboard.open_guide.connect(self.show_guide)
@@ -103,7 +106,8 @@ class MainWindow(QMainWindow):
     @property
     def current_page(self) -> str:
         return {self.dashboard: "dashboard", self.guide: "guide",
-                self.compiler_page: "compiler", self.lab: "lab"}[self.pages.currentWidget()]
+                self.compiler_page: "compiler", self.lab: "lab",
+                self.simulator: "simulator"}[self.pages.currentWidget()]
 
     def show_dashboard(self) -> None:
         self.pages.setCurrentWidget(self.dashboard)
@@ -114,6 +118,14 @@ class MainWindow(QMainWindow):
     def show_compiler(self) -> None:
         self.pages.setCurrentWidget(self.compiler_page)
         self.editor.setFocus()
+
+    def open_simulator(self, line: int = 0) -> None:
+        """The DFA Simulator page on the editor's code, Line by line on `line`
+        (0: the line the editor's cursor is on)."""
+        self.simulator.set_source(self.editor.toPlainText(), self.file_label.full_text)
+        self.simulator.show_line(line or self.editor.textCursor().blockNumber() + 1)
+        self.pages.setCurrentWidget(self.simulator)
+        self.simulator.setFocus()
 
     def show_lab(self) -> None:
         self.pages.setCurrentWidget(self.lab)
@@ -164,6 +176,12 @@ class MainWindow(QMainWindow):
             btn.clicked.connect(act.trigger)
             tb.addWidget(btn)
         tb.addStretch(1)
+        self.sim_button = QPushButton("Open DFA Simulator ▶")
+        self.sim_button.setObjectName("primaryButton")
+        self.sim_button.setToolTip("Step through the lexer DFA character by character "
+                                   "(one line, or the whole program)")
+        self.sim_button.clicked.connect(lambda: self.open_simulator(0))
+        tb.addWidget(self.sim_button)
         self.lab_button = QPushButton("Grammar Lab")
         self.lab_button.setToolTip("Check left recursion, non-determinism and ambiguity of the grammar")
         self.lab_button.clicked.connect(self.show_lab)
@@ -187,10 +205,7 @@ class MainWindow(QMainWindow):
 
         self.lexical = LexicalPanel()
         self.lexical.jump_requested.connect(self.editor.go_to)
-        self.lexical.sim.char_stepped.connect(self.editor.highlight_char)
-        self.lexical.focus_changed.connect(self._dfa_focus)
-        self.editor.cursorPositionChanged.connect(
-            lambda: self.lexical.sim.follow_editor_line(self.editor.textCursor().blockNumber() + 1))
+        self.lexical.open_simulator.connect(self.open_simulator)
         self.syntax = SyntaxPanel()
         self.syntax.jump_requested.connect(self.editor.go_to)
         self.syntax.symbol_picked.connect(self._symbol_picked)
@@ -229,13 +244,6 @@ class MainWindow(QMainWindow):
         lines += [d.line for d in semantic if not d.is_warning and d.line]
         self.editor.highlight_spans([])
         self.editor.highlight_lines(lines, [d.line for d in semantic if d.is_warning and d.line])
-
-    def _dfa_focus(self, on: bool) -> None:
-        """Focus DFA: the syntax column steps aside so the lexical column gets its width."""
-        self.syntax.setVisible(not on)
-        if on:
-            total = sum(self.splitter.sizes())
-            self.splitter.setSizes([max(360, total // 3), total - max(360, total // 3), 0])
 
     def _symbol_picked(self, spans: list) -> None:
         """Symbol Table row clicked: mark its declaration and every use, and show the declaration."""

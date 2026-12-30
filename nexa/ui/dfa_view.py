@@ -305,6 +305,16 @@ class DfaView(QGraphicsView):
             item.set_shown(not self.only_used or used)
 
     # ----------------------------------------------------------- view
+    def zoom_to(self, factor: float) -> None:
+        """A fixed zoom (1.0 = scene size); stops the automatic fit-on-resize."""
+        self.resetTransform()
+        self.scale(factor, factor)
+        self.user_zoomed = True
+
+    def center_on_state(self, name: str) -> None:
+        if name in self.nodes:
+            self.centerOn(self.nodes[name])
+
     def fit(self) -> None:
         rect = QRectF()
         for item in self.scene().items():

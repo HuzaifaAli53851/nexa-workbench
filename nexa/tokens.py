@@ -101,3 +101,14 @@ class Token:
 
     def __str__(self) -> str:  # matches spec style: (DATA_TYPE, NUM)
         return f"({self.category}, {self.lexeme})"
+
+
+# Textbook token form, shared by the Stream view, the DFA line summary and the DFA simulator.
+# Only these token types carry information beyond their type, so only they show a lexeme.
+# For a keyword or symbol the type already says everything (<BEGIN>, <ASSIGN>, <TERMINATOR>).
+LEXEME_TOKEN_TYPES = frozenset({"ID", "INT_LIT", "DEC_LIT", "STR_LIT", "CHAR_LIT"})
+
+
+def token_pair(tok) -> str:
+    """One token in textbook form: <ID, marks>, <INT_LIT, 85>; keywords and symbols <BEGIN>, <ASSIGN>; <EOF>."""
+    return f"<{tok.type}, {tok.lexeme}>" if tok.type in LEXEME_TOKEN_TYPES else f"<{tok.type}>"

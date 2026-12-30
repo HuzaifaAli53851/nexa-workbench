@@ -11,6 +11,7 @@ Examples
   python -m nexa table              # LL(1) predictive table (non-empty cells)
   python -m nexa states --parser "SLR(1)" [--state N] [--find TEXT]   # LR item sets + transitions
   python -m nexa dfa [examples/01_basic.nx]               # lexer DFA edges (+ path per lexeme)
+  python -m nexa dfa FILE --line N [--explain]            # step table of one line (+ plain English)
   python -m nexa lr0-report [--out FILE]   # LR(0) prefer-shift experiment -> docs/LR0_PREFER_SHIFT_RESULTS.md
   python -m nexa ast examples/03_array_function.nx [--parser "LALR(1)"]   # abstract syntax tree
   python -m nexa symbols examples/03_array_function.nx   # scopes, symbol table, SEMANTIC errors
@@ -162,6 +163,9 @@ def cmd_states(args) -> int:
 
 def cmd_dfa(args) -> int:
     from .lexer import ACCEPTING, STATE_DESCRIPTIONS
+    if args.explain and args.line is None:
+        print("error: --explain goes with --line N", file=sys.stderr)
+        return 2
     if args.line is not None or args.all:
         return _dfa_simulation(args)
     _hr("LEXER DFA STATES  (* = accepting)")
@@ -201,6 +205,9 @@ def _dfa_simulation(args) -> int:
         return 2
     _hr(f"DFA SIMULATION, LINE {args.line}  ({args.file})")
     print(dfa_sim.line_report(source, args.line))
+    if args.explain:
+        print("\nWHAT IS HAPPENING  (step by step, as in the GUI's DFA Simulator)\n")
+        print(dfa_sim.explain_report(source, args.line))
     return 0 if not any(s.errors for s in dfa_sim.dfa_steps_for_line(source, args.line)) else 1
 
 
@@ -311,6 +318,8 @@ def main(argv=None) -> int:
     dm.add_argument("--line", type=int, metavar="N", help="step table of line N, character by character")
     dm.add_argument("--all", action="store_true",
                     help="whole-program step table + per-line summary + state/edge visit counts")
+    d.add_argument("--explain", action="store_true",
+                   help="with --line N: one plain-English sentence per step (the simulator's explanations)")
     d.set_defaults(func=cmd_dfa)
     lr0 = sub.add_parser("lr0-report", help="LR(0) prefer-shift experiment on every example; writes a Markdown report")
     lr0.add_argument("--out", help="output file (default: docs/LR0_PREFER_SHIFT_RESULTS.md)")

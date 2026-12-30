@@ -41,8 +41,9 @@ class ElidedLabel(QLabel):
     """A one-line label that shortens its text in the middle ('D:\\...\\01_basic.nx') instead of
     forcing its column wider; the full text is in the tooltip."""
 
-    def __init__(self, text: str = "", parent=None):
+    def __init__(self, text: str = "", parent=None, mode=Qt.ElideMiddle):
         super().__init__(parent)
+        self.elide_mode = mode
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.setMinimumWidth(40)
         self.full_text = ""
@@ -64,7 +65,7 @@ class ElidedLabel(QLabel):
         return QSize(40, super().sizeHint().height())
 
     def _elide(self) -> None:
-        shown = self.fontMetrics().elidedText(self.full_text, Qt.ElideMiddle, max(10, self.width()))
+        shown = self.fontMetrics().elidedText(self.full_text, self.elide_mode, max(10, self.width()))
         super().setText(shown)
 
 

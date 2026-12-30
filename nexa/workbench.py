@@ -114,14 +114,8 @@ def run(source: str, method: str = "LL(1)", prefer_shift: bool = False) -> RunRe
 # Token stream text: <NUM> <ID, student_marks> <ASSIGN> <INT_LIT, 85> <TERMINATOR>
 # (GUI "Stream view", `tokens --stream`)
 # ---------------------------------------------------------------------------
-# Only these token types carry information beyond their type, so only they show a lexeme.
-# For a keyword or symbol the type already says everything (<BEGIN>, <ASSIGN>, <TERMINATOR>).
-LEXEME_TOKEN_TYPES = frozenset({"ID", "INT_LIT", "DEC_LIT", "STR_LIT", "CHAR_LIT"})
-
-
-def token_pair(tok) -> str:
-    """One token in textbook form: <ID, marks>, <INT_LIT, 85>; keywords and symbols <BEGIN>, <ASSIGN>; <EOF>."""
-    return f"<{tok.type}, {tok.lexeme}>" if tok.type in LEXEME_TOKEN_TYPES else f"<{tok.type}>"
+# token_pair() lives in nexa/tokens.py so every view (stream, DFA line summary, simulator) shares it.
+from .tokens import LEXEME_TOKEN_TYPES, token_pair  # noqa: E402,F401  (re-exported)
 
 
 @dataclass

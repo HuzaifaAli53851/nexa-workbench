@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from .errors import Diagnostic
 from .lexer import (_STUCK_MESSAGES, ACCEPTING, ESCAPES, NEWLINE, STATE_DESCRIPTIONS, TRANSITIONS, WS,
                     char_class)
-from .tokens import RESERVED_WORDS, SINGLE_CHAR_TOKENS, Token
+from .tokens import RESERVED_WORDS, SINGLE_CHAR_TOKENS, Token, token_pair
 
 START = "S0"
 SKIP, CONTINUE, ACCEPT, KEYWORD, COMMENT, ERROR = "skip", "continue", "accept", "keyword", "comment", "error"
@@ -52,6 +52,8 @@ class DfaStep:
     token: Token | None = None     # set on the step that completes a token
     errors: list[Diagnostic] = field(default_factory=list)
     note: str = ""                 # why the DFA stopped (last step of a lexeme)
+    stop: str = ""                 # last step of a lexeme: "next" (no move on next_char) | "eof" | "serr"
+    next_char: str = ""            # the look-ahead character that had no move (stop == "next")
 
     @property
     def shown(self) -> str:
@@ -111,7 +113,8 @@ class DfaRun:
 
 
 def token_text(t: Token) -> str:
-    return f"<{t.type}, {t.lexeme}>"
+    """The shared textbook form (tokens.token_pair): <ID, age>, <NUM>, <FINISH>."""
+    return token_pair(t)
 
 
 # ------------------------------------------------------------------ the replay
@@ -159,12 +162,13 @@ def _simulate(source: str, first_line: int = 1) -> tuple[list[DfaStep], list[Tok
             raise AssertionError(f"DFA could not start at line {line}, column {col}")
         last = own[-1]
         if state == "SERR":
-            last.note = "SERR reads exactly one character, then the DFA stops"
+            last.note, last.stop = "SERR reads exactly one character, then the DFA stops", "serr"
         elif pos >= n:
-            last.note = f"end of input: the DFA stops in {state}"
+            last.note, last.stop = f"end of input: the DFA stops in {state}", "eof"
         else:
             la = source[pos]
             last.note = f"next character {show_char(la)} ({char_class(la)}) has no transition from {state}"
+            last.stop, last.next_char = "next", la
 
         if state not in ACCEPTING:
             msg = _STUCK_MESSAGES.get(state, "invalid token '{lex}'").format(lex=text)
@@ -277,6 +281,101 @@ def simulate(source: str) -> DfaRun:
     return DfaRun(source, steps, tokens, errors, dict(visits), dict(edges), error_states, summaries)
 
 
+# ------------------------------------------------------------------ plain-English explanation
+_CLASS_WORDS = {
+    "letter": "a letter", "digit": "a digit", "dot": "a dot", "dquote": "a double quote",
+    "squote": "a single quote", "backslash": "a backslash", "colon": "a colon", "equals": "an equals sign",
+    "slash": "a slash", "minus": "a minus sign", "delim": "a delimiter", "newline": "a newline",
+    "other": "a character no token can start with", "eof": "the end of the input",
+}
+# what the DFA is doing in each state, for "S0 -> SINT: reading an integer"
+_DOING = {
+    "SID": "reading an identifier or keyword", "SINT": "reading an integer",
+    "SDOT": "a '.' was read, so a digit must follow", "SDEC": "reading a decimal number",
+    "SBADNUM": "this is a malformed number", "SSTR": "reading a string",
+    "SSTR_ESC": "a backslash starts an escape sequence", "SSTR_END": "the string is closed",
+    "SCHAR": "a character literal starts", "SCHAR_ESC": "a backslash starts an escape sequence",
+    "SCHAR_BODY": "one character read, the closing ' must follow", "SCHAR_END": "the character literal is closed",
+    "SASSIGN": "':' read, '=' must follow", "SASSIGN_END": "':=' is complete",
+    "SSLASH": "a '/' (the terminator, unless a second '/' starts a comment)",
+    "SCOMMENT": "inside a comment", "SDELIM": "a delimiter", "SOP": "a minus sign", "SERR": "an invalid character",
+}
+_ERROR_REASON = {
+    "SDOT": "a digit must follow the '.'",
+    "SSTR": "the string is not closed before the end of the line",
+    "SSTR_ESC": "the string is not closed before the end of the line",
+    "SCHAR": "a character literal must contain exactly one character",
+    "SCHAR_ESC": "the character literal is not closed",
+    "SCHAR_BODY": "a character literal must close with ' right after one character",
+    "SASSIGN": "':' must be followed by '='",
+}
+
+
+def _char_words(ch: str) -> str:
+    """'8' (a digit),  ' ' (a space),  the newline."""
+    if ch == "\n":
+        return "the newline"
+    if ch == "":
+        return "the end of the input"
+    if ch == " ":
+        return "' ' (a space)"
+    if ch == "\t":
+        return "a tab"
+    return f"'{ch}' ({_CLASS_WORDS.get(char_class(ch), char_class(ch))})"
+
+
+def _doing(state: str) -> str:
+    return _DOING.get(state, STATE_DESCRIPTIONS.get(state, state))
+
+
+def explain(step: DfaStep) -> str:
+    """One or two plain-English sentences about a step, for the DFA Simulator's
+    'What is happening' box."""
+    c = _char_words(step.char)
+    if step.kind == SKIP:
+        if step.is_newline:
+            return f"End of line {step.line}: the newline is skipped. The DFA stays in S0, ready for the next token."
+        return f"Skipping {c}: whitespace only separates tokens. The DFA stays in S0."
+    a, b = step.before, step.after
+    if step.kind == ERROR:
+        if b == "SERR":
+            return (f"ERROR: '{step.char}' cannot start any token (state SERR). "
+                    f"The lexer reports it and continues with the next character.")
+        reason = _ERROR_REASON.get(b, "")
+        if b == "SBADNUM":
+            reason = ("a letter cannot follow a number" if any(ch.isalpha() for ch in step.lexeme)
+                      else "a number cannot contain a second '.'")
+        return (f"Reading {c}, then no move is possible from {b}, which is not accepting. "
+                f"ERROR: '{step.lexeme}' - {reason or 'invalid token'} (state {b}). "
+                f"The lexer reports it and continues with the next character.")
+    if a == b == "SCOMMENT":
+        first = f"Reading {c} inside a comment: SCOMMENT → SCOMMENT (comments are ignored)."
+    elif a == b:
+        doing = _doing(b)
+        first = f"Reading {c}. State {a} → {b}: {'still ' + doing if doing.startswith('reading') else doing}."
+    else:
+        first = f"Reading {c}. State {a} → {b}: {_doing(b)}."
+    if not step.ends_lexeme:
+        return first
+    if step.stop == "eof":
+        why = f"The input ends here, and {b} is accepting"
+    else:
+        why = f"Next character {_char_words(step.next_char)} has no move from {b}, and {b} is accepting"
+    if step.kind == COMMENT:
+        return f"{first} {why}: the comment ends and is discarded (no token). Back to S0."
+    tok = step.token
+    if step.kind == KEYWORD:
+        result = f"'{tok.lexeme}' is a reserved word, so token {token_pair(tok)} recognized"
+    elif tok.type == "ID":
+        result = f"'{tok.lexeme}' is not a reserved word, so token {token_pair(tok)} recognized"
+    else:
+        result = f"token {token_pair(tok)} recognized"
+    text = f"{first} {why} → {result}. Back to S0."
+    if step.errors:
+        text += " LEXICAL error: " + "; ".join(d.message for d in step.errors) + "."
+    return text
+
+
 # ------------------------------------------------------------------ text output (CLI)
 STEP_HEADERS = ["Col", "Char", "Class", "From", "To", "Action"]
 ALL_STEP_HEADERS = ["Line"] + STEP_HEADERS
@@ -311,6 +410,14 @@ def line_report(source: str, line_no: int) -> str:
     out += ["", f"{len(steps)} steps.  Tokens: {' '.join(token_text(t) for t in toks) or 'none'}",
             f"Errors: {'; '.join(f'col {d.column}: {d.message}' for d in errs) or 'none'}"]
     return "\n".join(out)
+
+
+def explain_report(source: str, line_no: int) -> str:
+    """Every step of one line with its plain-English explanation (CLI: dfa FILE --line N --explain)."""
+    steps = dfa_steps_for_line(source, line_no)
+    width = len(str(len(steps)))
+    return "\n".join(f"  {i:>{width}}. col {s.column:<3} {explain(s)}" for i, s in enumerate(steps, start=1)) \
+        or "  (empty line: no steps)"
 
 
 def program_report(source: str) -> str:

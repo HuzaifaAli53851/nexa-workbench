@@ -313,12 +313,13 @@ def test_stylesheet_has_no_dark_backgrounds():
 
 
 def test_every_visible_surface_is_light(window):
-    """Walk every widget of all three pages: no widget paints a dark background."""
-    for show in (window.show_dashboard, window.show_guide, window.show_compiler, window.show_lab):
+    """Walk every widget of all pages: no widget paints a dark background."""
+    for show in (window.show_dashboard, window.show_guide, window.show_compiler, window.show_lab,
+                 window.open_simulator):
         show()
         QApplication.processEvents()
     for w in window.findChildren(QWidget):
-        if w.objectName() == "tryButton" or (hasattr(w, "isChecked") and w.isChecked()):
+        if w.objectName() in ("tryButton", "primaryButton") or (hasattr(w, "isChecked") and w.isChecked()):
             continue                                                 # navy buttons by design
         color = w.palette().color(w.backgroundRole())
         if color.alpha() == 0:
@@ -378,6 +379,8 @@ def test_dfa_uses_theme_colours_and_refits_until_zoomed(window):
     assert dfa_view.C_ERR_LINE.name().upper() == theme.ERROR
     assert dfa_view.C_PATH_LINE.name().upper() == theme.ACCENT
     window.show_compiler()
+    window.lexical.show_tab(window.lexical.DIAGRAM_TAB)        # the diagram lives in its own tab
+    QApplication.processEvents()
     view = window.lexical.dfa
     view.resize(300, 200); QApplication.processEvents()
     small = view.transform().m11()
