@@ -45,12 +45,27 @@ nexa/ast_builder.py          parse tree -> AST, ...Tail chains folded left to ri
 nexa/semantic/symbols.py     Scope, Symbol, SymbolTable
 nexa/semantic/analyzer.py    declaration checks -> SEMANTIC diagnostics (no type checking yet) [done]
 nexa/workbench.py            pipeline used by both CLI and GUI
+nexa/workbench.py            also phase_status(): the ✓ / ✗ n / – / soon badge of each of the 6 phases
 nexa/__main__.py             CLI: run | tokens | grammar | table | states | dfa [--line N [--explain] | --all] | lr0-report | analyze | ast | symbols
+                             | phases FILE [--parser M]   (the phase bar's badges in the terminal)
 nexa/ui/                     PySide6 pages (splash, dashboard, guide, compiler, grammar lab, DFA simulator
                              dfa_sim_page.py), theme.py + style.qss, highlighter. Layout targets 1366 x 768 first.
+nexa/ui/phases.py            the 6 compiler phases and the tools: ONE list, used by the sidebar and the phase bar
+nexa/ui/nav.py               Sidebar (every page but the splash) and PhaseBar (top of the compiler page)
+nexa/ui/phase_pages.py       PhaseHeader (title + status line + button), mark_tab(), the "Coming soon" page
+nexa/ui/lexical_panel.py     phase 1 page   nexa/ui/syntax_panel.py  phase 2 page
+nexa/ui/semantic_panel.py    phase 3 page (AST, symbol table, semantic errors; SDD / TAC tabs coming soon)
 examples/*.nx                valid programs; examples/invalid/*.nx must be rejected (lexer, parser or semantic checks)
 tests/                       pytest
 ```
+
+## UI layout rules
+- One compiler phase = one page. New features go into their phase page as a new tab. New tools get their own page under "Tools" in the sidebar.
+- Never stack more than two widgets vertically in one tab; otherwise use a new tab.
+- Readable at 1366 x 768: tables show >= 8 rows, diagrams >= 400 px tall, fonts >= 10 pt (tables) / 11 pt (explanations).
+- Empty or inactive panels must not take space.
+- Every page has a status line; every tab with problems shows a count.
+- The source editor is the single shared widget; never create a second editor.
 
 ## Commands
 ```
@@ -58,6 +73,7 @@ pip install -r requirements.txt
 python -m pytest -q
 python -m nexa run examples/03_array_function.nx      # tokens + LL(1) trace + parse tree
 python -m nexa grammar                                # FIRST/FOLLOW + compatibility of all 5 methods
+python -m nexa phases examples/invalid/semantic_errors.nx --parser "LL(1)"   # phase badges: ③ ✗ 13
 python main.py                                        # desktop workbench
 ```
 

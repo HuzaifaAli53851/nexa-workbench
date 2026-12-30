@@ -17,8 +17,9 @@ python main.py                                        # desktop workbench (re-pa
 
 ### Desktop screens
 
-`python main.py` opens four pages in one window (a `QStackedWidget`). Every page except the dashboard has a
-**Home** button in its top bar.
+`python main.py` opens one window (a `QStackedWidget` of pages). After the splash, a **sidebar** on the left
+reaches every page: Home · Learn Nexa · COMPILER (the 6 phases) · TOOLS (Grammar Lab, DFA Simulator). The current
+page is highlighted; phases 4-6 are greyed out ("Coming soon"). « collapses it to icons.
 
 1. **Splash screen.** "Nexa" and a loading bar. While it shows, the grammar, the LL(1) table, the LR tables and the
    item sets of all four LR methods are built (the bar advances per step), so the compiler responds immediately.
@@ -29,8 +30,9 @@ python main.py                                        # desktop workbench (re-pa
    list Keyword | Meaning | Equivalent in C/Python | Example, and all 42 reserved words appear. Every section has
    an example; **Try it** opens it in the compiler. The search box filters keywords. The text lives in
    `nexa/ui/guide_content.py`; a test runs every example through LL(1) and LALR(1).
-4. **Compiler.** Editor, Lexical Analysis and Syntax Analysis panels (see the status table below).
-5. **Grammar Lab** (also from the compiler page's toolbar). See below.
+4. **Compiler.** One page per compiler phase, beside one shared source editor (see "Compiler phases" below).
+5. **Grammar Lab** (sidebar, or "Open Grammar Lab ▶" on phase 2). See below.
+6. **DFA Simulator** (sidebar, or "Open DFA Simulator ▶" on phase 1). See below.
 
 The app uses one white theme (`nexa/ui/style.qss` and `nexa/ui/theme.py`). It forces the Fusion style and a light
 palette, so it stays white when Windows is in dark mode. Code is coloured by `nexa/ui/highlighter.py`, which runs
@@ -62,6 +64,7 @@ python -m nexa dfa examples/01_basic.nx --all                    # whole program
 python -m nexa ast examples/03_array_function.nx                 # abstract syntax tree (--parser to pick the parser)
 python -m nexa symbols examples/03_array_function.nx             # scopes, symbol table, SEMANTIC errors/warnings
 python -m nexa symbols examples/invalid/semantic_errors.nx       # one of each semantic error, exit code 1
+python -m nexa phases examples/invalid/semantic_errors.nx --parser "LL(1)"   # the 6 phase badges: ① ✓ ② ✓ ③ ✗ 13
 python -m nexa analyze --list                                    # Grammar Lab presets
 python -m nexa analyze --preset "Nexa original"                  # left recursion, non-determinism, ambiguity
 python -m nexa analyze --file my_grammar.txt --max-length 12     # any grammar in nexa_grammar.py notation
@@ -108,8 +111,8 @@ character (space ␣, tab →, newline ↵), its class, the states before and af
 SINT, and SINT is accepting → token <INT_LIT, 85> recognized. Back to S0." The CLI prints them with
 `python -m nexa dfa FILE --line N --explain`.
 
-**Open DFA Simulator ▶** (in the toolbar, or in the DFA Diagram tab) opens the simulator as its own page, on the
-line the editor's cursor is on. **← Back to Compiler** returns with the code unchanged. The page has:
+**Open DFA Simulator ▶** (on the phase 1 page, or "DFA Simulator" in the sidebar) opens the simulator as its own page, on the
+line the editor's cursor is on. **← Back to Compiler** returns to the phase shown last, with the code unchanged. The page has:
 
 * A top bar: **Line by line** (one line) or **Overall** (first character to last, without stopping between lines),
   the line selector, the progress ("Step 56 / 257 - line 4"), and large |< Reset, < Prev, Next >, ▶ Play / Pause,
@@ -123,17 +126,36 @@ line the editor's cursor is on. **← Back to Compiler** returns with the code u
 * On the right (the **Steps** button hides it): the step table with the current row highlighted, and the tokens
   found so far as `<TYPE, lexeme>` chips.
 
-## Compiler page layout
+## Compiler phases
 
-The page is designed for a 1366 × 768 laptop screen first (and checked at 1920 × 1080):
+The project has 6 phases, named in one list (`nexa/ui/phases.py`). Each phase is one page; phases 4-6 do not
+exist yet and show "Coming soon" with one line on what they will do.
 
-* Until a parser is chosen, Syntax Analysis is a narrow column (parser selector and a hint); choosing one gives it
-  its full width. Dragged column sizes are remembered for both cases. The editor keeps at least 360 px.
-* Lexical Analysis has three tabs, each using the full panel height:
-  **Tokens** (Table / Stream view, then the lexical and semantic errors; the tab title shows the error count in
-  red), **DFA Diagram** (the diagram, fitted when opened, the clicked token's path, "Show only states used by this
-  code", a one-line legend and **Open DFA Simulator ▶**) and **Line Summary** (tokens, states and errors of every
-  line, in the same `<FINISH>` / `<ID, age>` format as the Stream view; click a line to open the simulator on it).
+| # | Phase | Page |
+|---|---|---|
+| ① | Lexical Analysis | Tokens (Table / Stream) · Errors (n) · DFA Diagram · Line Summary · **Open DFA Simulator ▶** |
+| ② | Syntax Analysis | Grammar · FIRST / FOLLOW · Parsing Table · LR States (LR only) · Stack Trace · Parse Tree · Conflicts (n) · **Open Grammar Lab ▶** |
+| ③ | Semantic Analysis & Intermediate Code | AST · Symbol Table · Semantic Errors (n) · Annotated Parse Tree *(coming soon)* · Three-Address Code *(coming soon)* |
+| ④ | TAC Forms & Backpatching | coming soon: quadruples, triples, indirect triples, backpatching |
+| ⑤ | Code Optimization | coming soon: basic blocks, flow graph, loop detection, optimized TAC |
+| ⑥ | Code Generation | coming soon (to be confirmed) |
+
+The compiler page is designed for a 1366 × 768 laptop screen first (and checked at 1920 × 1080):
+
+* **Phase bar** at the top: ① Lexical → ② Syntax → ③ Semantic & IC → ④ → ⑤ → ⑥. Each step has a badge: ✓ green
+  (passed), ✗ red with the error count, – grey (not run, or no parser chosen; the tooltip says why), "soon" for
+  4-6. Click a step to open its page. The same badges are printed by `python -m nexa phases FILE --parser M`.
+* **One options row** under it: sample program, Open, Save, the **Parser** selector (on phases 2 and 3, shared by
+  both) and **Hide code / Show code** (Ctrl+E).
+* **One source editor** on the left of every phase page: the same widget, so its text, cursor and width stay
+  when you switch phases. Hiding it gives the phase page the full width; its dragged width comes back when shown.
+  Live re-analysis while typing works on every page. Clicking any error, AST node or symbol jumps to its line
+  (and shows the editor if it was hidden).
+* Every phase page has a **status line** ("58 tokens, 0 lexical errors", "ACCEPTED (LALR(1))",
+  "13 semantic errors, 2 warnings (LALR(1))"), and tabs with problems show a count and a red (or amber, for
+  warnings only) dot: "Errors (4)", "Conflicts (188)", "Semantic Errors (15)".
+* Phase 2 says "Choose a parser above" until one is chosen. Phase 3 needs an accepted parse; otherwise it says
+  why (no parser, lexical errors, the parser rejected the program, or the LR(0) prefer-shift demo).
 * Tables use at least 10 pt and section titles 12 pt bold. Every short button has a tooltip.
 
 | No parser selected (narrow Syntax column) | LL(1) selected |
@@ -146,13 +168,12 @@ The page is designed for a 1366 × 768 laptop screen first (and checked at 1920 
 | **Simulator: an error step (stuck in SBADNUM)** | **Tokens tab with lexical errors** |
 | ![error](docs/screenshots/sim_c_error_step.png) | ![errors](docs/screenshots/layout_e_tokens_with_errors.png) |
 
-## AST and symbol table
+## AST and symbol table (phase 3)
 
-After any parser except LR(0) accepts a program, two more tabs appear in Syntax Analysis. **AST** shows the
-abstract syntax tree; double-click a node to jump to it. **Symbol Table** shows the scope tree and the table.
-Click a scope to filter the table, or click a row to mark its declaration and every use in the editor. SEMANTIC
-errors (red) and warnings (yellow) appear in the error list next to lexical errors. The status line reads
-`ACCEPTED - 0 semantic errors` or `SEMANTIC ERRORS: n`.
+After a parser (any except LR(0)) accepts a program, the phase 3 page shows the **AST** (click a node to jump to
+it) and the **Symbol Table** (scope tree and table; click a scope to filter, click a row to mark the declaration
+and every use in the editor). **Semantic Errors (n)** lists the SEMANTIC errors (red) and warnings (yellow); click
+one to jump to it. Lexical errors stay on the phase 1 page.
 
 | AST | Symbol Table |
 |---|---|
