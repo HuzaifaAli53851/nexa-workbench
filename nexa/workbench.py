@@ -15,6 +15,7 @@ from .lexer import LexResult, tokenize
 from .parsers.ll1 import LL1Table, ParseResult, build_ll1_table, ll1_parse
 from .parsers.lr_driver import lr_parse
 from .parsers.lr_tables import LRTable, build_all
+from .semantic.analyzer import SemanticResult, analyze as analyze_semantics
 
 PARSER_METHODS = ["LL(1)", "LR(0)", "SLR(1)", "CLR(1)", "LALR(1)"]
 LR_METHODS = ["LR(0)", "SLR(1)", "CLR(1)", "LALR(1)"]
@@ -69,6 +70,7 @@ class RunResult:
     diagnostics: list[Diagnostic] = field(default_factory=list)
     prefer_shift: bool = False      # LR(0) demo mode: shift/reduce cells resolved by shifting
     ast: ast_nodes.Program | None = None   # built from the parse tree when the parse is ACCEPTED
+    semantic: SemanticResult | None = None # symbol table + SEMANTIC diagnostics (needs the AST)
 
     @property
     def accepted(self) -> bool:
@@ -97,6 +99,7 @@ def run(source: str, method: str = "LL(1)", prefer_shift: bool = False) -> RunRe
     elif res.parse.accepted and not prefer_shift:
         # the prefer-shift demo is not a real parse, so it gets no AST
         res.ast = build_ast(res.parse.tree)
+        res.semantic = analyze_semantics(res.ast)
     return res
 
 
@@ -355,6 +358,40 @@ def lr0_prefer_shift_markdown(rows: list[PreferShiftRow]) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- semantic analysis
+def semantic_status(result: RunResult) -> str:
+    """'ACCEPTED - 0 semantic errors' / 'SEMANTIC ERRORS: n' (GUI status line and CLI)."""
+    sem = result.semantic
+    if sem is None:
+        return "NOT ANALYSED: the program was not accepted by the parser"
+    if sem.errors:
+        return f"SEMANTIC ERRORS: {len(sem.errors)}"
+    warn = f", {len(sem.warnings)} warning(s)" if sem.warnings else ""
+    return f"ACCEPTED - 0 semantic errors{warn}"
+
+
+def symbols_text(result: RunResult) -> str:
+    """Scopes + symbol table + SEMANTIC diagnostics, as printed by `python -m nexa symbols`."""
+    from .semantic.symbols import TABLE_HEADERS, symbol_row
+    sem = result.semantic
+    out = ["SCOPES  (name, level, symbols declared there)"]
+    out += ["  " + line for line in sem.table.scope_lines()]
+    rows = [TABLE_HEADERS] + [symbol_row(s) for s in sem.table.symbols()]
+    widths = [max(len(r[i]) for r in rows) for i in range(len(TABLE_HEADERS) - 1)]
+    out.append("")
+    out.append("SYMBOL TABLE  (Used at: r = read, w = write, call = called)")
+    for k, r in enumerate(rows):
+        out.append("  " + "  ".join(c.ljust(w) for c, w in zip(r, widths)) + "  " + r[-1])
+        if k == 0:
+            out.append("  " + "  ".join("-" * w for w in widths) + "  " + "-" * 7)
+    out.append("")
+    out.append(f"SEMANTIC DIAGNOSTICS  ({len(sem.errors)} error(s), {len(sem.warnings)} warning(s))")
+    out += [f"  {d}" for d in sem.diagnostics] or ["  none"]
+    out.append("")
+    out.append(semantic_status(result))
+    return "\n".join(out)
 
 
 # ---------------------------------------------------------------- grammar lab

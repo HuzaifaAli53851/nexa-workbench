@@ -10,10 +10,15 @@ class Diagnostic:
     message: str
     line: int = 0
     column: int = 0
+    severity: str = "error"     # "error" | "warning" (warnings do not stop a program)
+
+    @property
+    def is_warning(self) -> bool:
+        return self.severity == "warning"
 
     def __str__(self) -> str:
         where = f" at line {self.line}, column {self.column}" if self.line else ""
-        return f"{self.phase} ERROR{where}: {self.message}"
+        return f"{self.phase} {'WARNING' if self.is_warning else 'ERROR'}{where}: {self.message}"
 
 
 class NexaError(Exception):
