@@ -237,7 +237,14 @@ def dfa_steps_for_line(source: str, line_no: int) -> list[DfaStep]:
     lines = source.split("\n")
     if not 1 <= line_no <= len(lines):
         raise ValueError(f"line {line_no} does not exist (the program has {len(lines)} lines)")
-    return _simulate(lines[line_no - 1], first_line=line_no)[0]
+    steps = _simulate(lines[line_no - 1], first_line=line_no)[0]
+    if line_no < len(lines):           # a newline follows: it is what stops the last lexeme, as in the whole run
+        for st in steps:
+            if st.stop == "eof":
+                state = st.after
+                st.stop, st.next_char = "next", "\n"
+                st.note = f"next character {show_char(chr(10))} ({char_class(chr(10))}) has no transition from {state}"
+    return steps
 
 
 def source_lines(source: str) -> list[str]:
@@ -360,7 +367,8 @@ def explain(step: DfaStep) -> str:
     if step.stop == "eof":
         why = f"The input ends here, and {b} is accepting"
     else:
-        why = f"Next character {_char_words(step.next_char)} has no move from {b}, and {b} is accepting"
+        nxt = "The newline that follows" if step.next_char == "\n" else f"Next character {_char_words(step.next_char)}"
+        why = f"{nxt} has no move from {b}, and {b} is accepting"
     if step.kind == COMMENT:
         return f"{first} {why}: the comment ends and is discarded (no token). Back to S0."
     tok = step.token

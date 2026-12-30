@@ -53,6 +53,7 @@ class SyntaxPanel(QWidget):
         tf.setPointSize(tf.pointSize() + 3)
         tf.setBold(True)
         title.setFont(tf)
+        title.setWordWrap(True)          # the compact (260 px) column wraps it instead of growing
 
         self.parser_box = QComboBox()
         self.parser_box.addItem(PLACEHOLDER)

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QLabel, QMainWindow, QMessageBox,
                                QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget)
@@ -69,6 +69,23 @@ def example_files() -> list[Path]:
     return sorted(EXAMPLES_DIR.glob("*.nx")) + sorted((EXAMPLES_DIR / "invalid").glob("*.nx"))
 
 
+class PageStack(QStackedWidget):
+    """A QStackedWidget sizes itself for its largest page; here only the page on screen counts,
+    so a wide Grammar Lab table cannot keep the compiler page from fitting a 1366 x 768 screen."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.currentChanged.connect(lambda _i: self.updateGeometry())
+
+    def minimumSizeHint(self) -> QSize:
+        page = self.currentWidget()
+        return page.minimumSizeHint().expandedTo(page.minimumSize()) if page is not None else QSize(0, 0)
+
+    def sizeHint(self) -> QSize:
+        page = self.currentWidget()
+        return page.sizeHint() if page is not None else super().sizeHint()
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -79,7 +96,7 @@ class MainWindow(QMainWindow):
         self.dashboard = DashboardPage()
         self.guide = GuidePage()
         self.lab = GrammarLabPage()
-        self.pages = QStackedWidget()
+        self.pages = PageStack()
         self.simulator = DfaSimulatorPage()
         self.simulator.back_requested.connect(self.show_compiler)
         for page in (self.dashboard, self.guide, self.compiler_page, self.lab, self.simulator):
@@ -156,9 +173,15 @@ class MainWindow(QMainWindow):
     def _build_toolbar(self) -> None:
         bar, tb, self.compiler_home_button = make_top_bar("Compiler", self.show_dashboard)
         self.compiler_bar = bar
-        tb.addWidget(QLabel("Sample program:"))
+        sample_label = QLabel("Example:")
+        sample_label.setToolTip("Load one of the sample programs (examples/*.nx)")
+        tb.addWidget(sample_label)
         self.example_box = QComboBox()
-        self.example_box.setMinimumWidth(260)
+        self.example_box.setMinimumWidth(200)
+        # long example names must not widen the toolbar (and so the window): the list itself is wider
+        self.example_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.example_box.setMinimumContentsLength(14)
+        self.example_box.view().setMinimumWidth(300)
         self.example_box.addItem(OWN_CODE, None)
         for p in example_files():
             label = p.name if p.parent == EXAMPLES_DIR else f"invalid/{p.name}"

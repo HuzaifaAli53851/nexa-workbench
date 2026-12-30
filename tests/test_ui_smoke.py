@@ -702,3 +702,61 @@ def test_every_short_button_has_a_tooltip(win):
             if b.text().strip() in ("Open...", "Save", "Home"):
                 continue
             assert b.toolTip(), (b.text(), b.objectName(), type(b.parent()).__name__, b.parent().objectName(), type(b.parent().parent()).__name__)
+
+
+# ------------------------------------------------------------------ 1366 x 768 (the target laptop screen)
+def at_laptop_size(win):
+    win.show()
+    win.resize(1366, 768)
+    for _ in range(3):
+        QApplication.processEvents()
+    assert (win.width(), win.height()) == (1366, 768)       # nothing forces a bigger window
+
+
+def test_1366x768_tokens_table_shows_at_least_8_rows(win):
+    win.load_file(EXAMPLES / "02_condition.nx")
+    win.show_compiler()
+    at_laptop_size(win)
+    for method in (None, "LL(1)"):                          # without and with a parser
+        if method:
+            select_parser(win, method)
+            QApplication.processEvents()
+        tv = win.lexical.tokens_view
+        assert tv.viewport().height() >= 8 * tv.verticalHeader().defaultSectionSize(), method
+    win.load_file(EXAMPLES / "invalid" / "lexical_errors.nx")  # with an error list under it
+    QApplication.processEvents()
+    tv = win.lexical.tokens_view
+    assert tv.viewport().height() >= 8 * tv.verticalHeader().defaultSectionSize()
+    assert win.lexical.errors_view.viewport().height() >= 4 * win.lexical.errors_view.verticalHeader().defaultSectionSize()
+
+
+def test_1366x768_dfa_diagram_tab_is_at_least_400px_tall(win):
+    win.load_file(EXAMPLES / "02_condition.nx")
+    win.show_compiler()
+    at_laptop_size(win)
+    win.lexical.show_tab(win.lexical.DIAGRAM_TAB)
+    QApplication.processEvents()
+    assert win.lexical.dfa.height() >= 400
+
+
+def test_1366x768_simulator_diagram_and_steps_have_room(win):
+    win.load_file(EXAMPLES / "02_condition.nx")
+    at_laptop_size(win)
+    win.open_simulator(3)
+    QApplication.processEvents()
+    sim = win.simulator
+    assert sim.dfa.height() >= 400 and sim.dfa.width() > sim.side.width()
+    assert sim.table.viewport().height() >= 8 * sim.table.verticalHeader().defaultSectionSize()
+
+
+def test_1366x768_columns_without_and_with_a_parser(win):
+    from nexa.ui.main_window import EDITOR_MIN_WIDTH, SYNTAX_COMPACT_MAX
+    win.load_file(EXAMPLES / "02_condition.nx")
+    win.show_compiler()
+    at_laptop_size(win)
+    editor, lexical, syntax = win.splitter.sizes()
+    assert syntax <= SYNTAX_COMPACT_MAX and editor >= EDITOR_MIN_WIDTH and lexical > syntax
+    select_parser(win, "LL(1)")
+    QApplication.processEvents()
+    editor, lexical, syntax = win.splitter.sizes()
+    assert syntax > SYNTAX_COMPACT_MAX and editor >= EDITOR_MIN_WIDTH

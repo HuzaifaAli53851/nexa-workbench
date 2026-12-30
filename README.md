@@ -103,20 +103,48 @@ character (space ␣, tab →, newline ↵), its class, the states before and af
 `skip whitespace`, `accept INT_LIT '20'`, `keyword check: 'NUM' is a reserved word -> NUM`,
 `comment discarded`, or `ERROR: <the lexer's message>`.
 
-In the Lexical Analysis panel, **Focus DFA** sets the diagram beside the simulation. Two modes are available:
-**Line by line** steps through one line; its line selector follows the editor's cursor. **Overall** steps from the
-first character to the last without stopping between lines. Both modes have |< Reset, < Prev, Next >, > Play / Pause,
-a speed slider and >| End. While stepping, the diagram shows the current state and the edge just taken in orange
-and earlier states in light orange. A stuck state turns red. The editor marks the current character, and the
-tokens recognized so far are listed below. The per-line summary is always visible: the tokens, states and errors of
-each line. Click a line to step through it. Each used edge shows how often it was taken (×n). Hover a state to
-see its visit count.
+`dfa_sim.explain(step)` turns every step into one or two plain-English sentences, for example
+"Reading '5' (a digit). State SINT → SINT: still reading an integer. Next character '/' (a slash) has no move from
+SINT, and SINT is accepting → token <INT_LIT, 85> recognized. Back to S0." The CLI prints them with
+`python -m nexa dfa FILE --line N --explain`.
 
-| Line by line (inside a string) | Overall (crossing from line 2 to line 3) |
+**Open DFA Simulator ▶** (in the toolbar, or in the DFA Diagram tab) opens the simulator as its own page, on the
+line the editor's cursor is on. **← Back to Compiler** returns with the code unchanged. The page has:
+
+* A top bar: **Line by line** (one line) or **Overall** (first character to last, without stopping between lines),
+  the line selector, the progress ("Step 56 / 257 - line 4"), and large |< Reset, < Prev, Next >, ▶ Play / Pause,
+  speed and End >| buttons. Keyboard: Left / Right = Prev / Next, Space = Play / Pause, Home / End.
+* The current source line in large monospace. The current character is boxed, the lexeme read so far is
+  shaded, and characters already read are grey.
+* A **What is happening** box with the explanation of the current step (red for an error).
+* The diagram, large, following the current state: the current state and the edge just taken in orange,
+  visited states light orange, a stuck error state red. Each used edge shows how often the program takes it (×n);
+  hover a state to see its visit count.
+* On the right (the **Steps** button hides it): the step table with the current row highlighted, and the tokens
+  found so far as `<TYPE, lexeme>` chips.
+
+## Compiler page layout
+
+The page is designed for a 1366 × 768 laptop screen first (and checked at 1920 × 1080):
+
+* Until a parser is chosen, Syntax Analysis is a narrow column (parser selector and a hint); choosing one gives it
+  its full width. Dragged column sizes are remembered for both cases. The editor keeps at least 360 px.
+* Lexical Analysis has three tabs, each using the full panel height:
+  **Tokens** (Table / Stream view, then the lexical and semantic errors; the tab title shows the error count in
+  red), **DFA Diagram** (the diagram, fitted when opened, the clicked token's path, "Show only states used by this
+  code", a one-line legend and **Open DFA Simulator ▶**) and **Line Summary** (tokens, states and errors of every
+  line, in the same `<FINISH>` / `<ID, age>` format as the Stream view; click a line to open the simulator on it).
+* Tables use at least 10 pt and section titles 12 pt bold. Every short button has a tooltip.
+
+| No parser selected (narrow Syntax column) | LL(1) selected |
 |---|---|
-| ![line by line](docs/screenshots/dfa_a_line_by_line.png) | ![overall](docs/screenshots/dfa_b_overall_line_boundary.png) |
-| **Per-line summary** | **Error line: stuck in SBADNUM** |
-| ![summary](docs/screenshots/dfa_c_per_line_summary.png) | ![error](docs/screenshots/dfa_d_error_line.png) |
+| ![no parser](docs/screenshots/layout_a_no_parser.png) | ![ll1](docs/screenshots/layout_b_ll1.png) |
+| **DFA Diagram tab** | **Line Summary tab** |
+| ![dfa tab](docs/screenshots/layout_c_dfa_diagram_tab.png) | ![line summary](docs/screenshots/layout_d_line_summary_tab.png) |
+| **Simulator: Line by line, inside a string** | **Simulator: Overall, crossing from line 3 to line 4** |
+| ![line by line](docs/screenshots/sim_a_line_by_line_mid_line.png) | ![overall](docs/screenshots/sim_b_overall_line_boundary.png) |
+| **Simulator: an error step (stuck in SBADNUM)** | **Tokens tab with lexical errors** |
+| ![error](docs/screenshots/sim_c_error_step.png) | ![errors](docs/screenshots/layout_e_tokens_with_errors.png) |
 
 ## AST and symbol table
 

@@ -24,6 +24,7 @@ NBSP = "\u00a0"   # keeps "<STR_LIT, "a b">" on one line when the stream view wr
 def _section(title: str) -> QLabel:
     lab = QLabel(title)
     lab.setFont(theme.ui_font(12, bold=True))          # section titles: 12 pt bold
+    lab.setWordWrap(True)        # a narrow column wraps the title instead of being forced wider
     return lab
 
 
@@ -42,8 +43,7 @@ class LexicalPanel(QWidget):
         self.source: str | None = None
         self._trace_at: dict[tuple[int, int], TokenTrace] = {}
 
-        title = QLabel("Lexical Analysis  (live)")
-        title.setFont(theme.ui_font(12, bold=True))
+        title = _section("Lexical Analysis  (live)")
 
         # ---- a) Tokens tab: Table / Stream toggle, the tokens, the error list under them
         self.tokens_view = make_table_view()

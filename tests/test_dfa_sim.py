@@ -280,3 +280,19 @@ def test_cli_dfa_explain_flag(capsys):
     assert rc == 1 and "WHAT IS HAPPENING" in out
     assert "ERROR: '12abc' - a letter cannot follow a number (state SBADNUM)." in out
     assert cli_main(["dfa", "--explain"]) == 2
+
+
+def test_line_replay_ends_like_the_whole_run():
+    """Line by line: the last lexeme of a line is stopped by the newline after it, as in Overall mode."""
+    for ex in sorted((ROOT / "examples").glob("*.nx")):
+        src = ex.read_text(encoding="utf-8")
+        run = simulate(src)
+        for n in range(1, len(src.split("\n")) + 1):
+            line = dfa_steps_for_line(src, n)
+            whole = [s for s in run.steps if s.line == n and not s.is_newline]
+            assert [(s.action, s.note, s.stop, s.next_char) for s in line] == \
+                   [(s.action, s.note, s.stop, s.next_char) for s in whole], (ex.name, n)
+    last = dfa_steps_for_line("NUM a/\nFINISH", 1)[-1]
+    assert explain(last).startswith("Reading '/' (a slash). State S0 → SSLASH")
+    assert "The newline that follows has no move from SSLASH, and SSLASH is accepting" in explain(last)
+    assert "The input ends here" in explain(dfa_steps_for_line("NUM a/\nFINISH", 2)[-1])
