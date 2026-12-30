@@ -12,6 +12,8 @@ Examples
   python -m nexa states --parser "SLR(1)" [--state N] [--find TEXT]   # LR item sets + transitions
   python -m nexa dfa [examples/01_basic.nx]               # lexer DFA edges (+ path per lexeme)
   python -m nexa lr0-report [--out FILE]   # LR(0) prefer-shift experiment -> docs/LR0_PREFER_SHIFT_RESULTS.md
+  python -m nexa analyze --list            # Grammar Lab presets
+  python -m nexa analyze [--preset NAME | --file grammar.txt] [--max-length N] [--time-limit S]
 """
 from __future__ import annotations
 
@@ -177,6 +179,38 @@ def cmd_dfa(args) -> int:
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
+def cmd_analyze(args) -> int:
+    """Grammar Lab: left recursion, non-determinism, ambiguity (same report as the GUI page)."""
+    from .grammar.analysis import GrammarTextError, format_report
+    from .grammar.presets import ORIGINAL, PRESETS, get_preset
+    if args.list:
+        _hr("GRAMMAR LAB PRESETS")
+        for p in PRESETS:
+            print(f"  {p.name:<34}{p.description}")
+        return 0
+    try:
+        if args.file:
+            report = wb.lab_report(_read(args.file), args.file, args.max_length, args.time_limit)
+        else:
+            preset = get_preset(args.preset or PRESETS[0].name)
+            report = wb.lab_preset_report(preset.name, args.max_length, args.time_limit)
+    except KeyError as e:
+        print(f"error: {e.args[0]}", file=sys.stderr)
+        return 1
+    except OSError as e:
+        print(f"error: cannot read {args.file}: {e.strerror}", file=sys.stderr)
+        return 1
+    except GrammarTextError as e:
+        print(e)
+        return 1
+    print(format_report(report), end="")
+    if report.name == ORIGINAL:
+        _hr("ORIGINAL SPEC -> v" + GRAMMAR_VERSION)
+        for line in wb.lab_original_vs_current(args.max_length, args.time_limit):
+            print(f"  {line}")
+    return 0
+
+
 def cmd_lr0_report(args) -> int:
     paths = sorted((PROJECT_ROOT / "examples").glob("*.nx"))
     rows = wb.lr0_prefer_shift_report(paths)
@@ -224,6 +258,15 @@ def main(argv=None) -> int:
     lr0 = sub.add_parser("lr0-report", help="LR(0) prefer-shift experiment on every example; writes a Markdown report")
     lr0.add_argument("--out", help="output file (default: docs/LR0_PREFER_SHIFT_RESULTS.md)")
     lr0.set_defaults(func=cmd_lr0_report)
+    an = sub.add_parser("analyze", help="Grammar Lab: left recursion, non-determinism and ambiguity")
+    src = an.add_mutually_exclusive_group()
+    src.add_argument("--preset", help="a preset name, or a unique part of it (default: the current grammar)")
+    src.add_argument("--file", help="a grammar in nexa_grammar.py notation")
+    src.add_argument("--list", action="store_true", help="list the presets")
+    an.add_argument("--max-length", type=int, default=None,
+                    help="longest sentence (terminals) the ambiguity search tries (default 10)")
+    an.add_argument("--time-limit", type=float, default=None, help="seconds for the ambiguity search (default 5)")
+    an.set_defaults(func=cmd_analyze)
     args = ap.parse_args(argv)
     if getattr(args, "prefer_shift", False) and args.parser != wb.PREFER_SHIFT_METHOD:
         ap.error(f'--prefer-shift is only valid with --parser "{wb.PREFER_SHIFT_METHOD}"')
