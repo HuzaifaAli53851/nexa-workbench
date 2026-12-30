@@ -49,6 +49,18 @@ C_IDLE_FILL, C_IDLE_LINE, C_IDLE_TEXT = QColor(theme.PANEL), QColor("#CBD5E1"), 
 C_USED_FILL, C_USED_LINE, C_USED_TEXT = QColor(theme.SELECTION), QColor(theme.PRIMARY), QColor(theme.PRIMARY)
 C_ERR_FILL, C_ERR_LINE, C_ERR_TEXT = QColor(theme.ERROR_BG), QColor(theme.ERROR), QColor("#7F1D1D")
 C_PATH_FILL, C_PATH_LINE, C_PATH_TEXT = QColor(theme.ACCENT_BG), QColor(theme.ACCENT), QColor("#9A3412")
+# step-by-step simulation: current state = accent, states visited earlier = a lighter accent
+C_SEEN_FILL, C_SEEN_LINE, C_SEEN_TEXT = QColor("#FFF7ED"), QColor("#FDBA74"), QColor("#9A3412")
+
+
+class SimHighlight:
+    """What the step-by-step simulation shows on the diagram."""
+
+    def __init__(self, current: str, edge: tuple[str, str] | None = None, visited=(), stuck: bool = False):
+        self.current = current
+        self.edge = edge
+        self.visited = set(visited)
+        self.stuck = stuck
 
 
 class StateNode(QGraphicsEllipseItem):
@@ -102,6 +114,19 @@ class EdgeItem(QGraphicsPathItem):
         self.label_bg.setToolTip(tooltip)
         self.label.setParentItem(self.label_bg)
         self.label_bg.setPos(label_pos.x() - br.width() / 2, label_pos.y() - br.height() / 2)
+        # how often the program took this edge (shown only for used edges)
+        self.count_item = QGraphicsSimpleTextItem("", self.label_bg)
+        cf = QFont()
+        cf.setPointSizeF(7)
+        cf.setBold(True)
+        self.count_item.setFont(cf)
+        self.count_item.setBrush(QBrush(QColor(theme.PRIMARY)))
+        self.count_item.setPos(br.width() + 3, br.height() - 9)
+        self.count_item.setVisible(False)
+
+    def set_count(self, n: int) -> None:
+        self.count_item.setText(f"×{n}")
+        self.count_item.setVisible(n > 0)
 
     @staticmethod
     def _arrow(tip: QPointF, angle: float, size: float = 9) -> QPolygonF:
@@ -134,6 +159,7 @@ class DfaView(QGraphicsView):
         self.edges: dict[tuple[str, str], EdgeItem] = {}
         self.usage = wb.DfaUsage()
         self.path: list[str] = []
+        self.sim: SimHighlight | None = None
         self.only_used = False
         self._build()
         self.refresh_colors()
@@ -205,7 +231,17 @@ class DfaView(QGraphicsView):
         self.refresh_colors()
 
     def set_path(self, states: list[str]) -> None:
+        """Show one token's path (clears the step-by-step highlight)."""
         self.path = list(states)
+        if self.path:
+            self.sim = None
+        self.refresh_colors()
+
+    def set_sim(self, sim: SimHighlight | None) -> None:
+        """Show the simulation's current state, last edge and visited states (clears the token path)."""
+        self.sim = sim
+        if sim is not None:
+            self.path = []
         self.refresh_colors()
 
     def set_only_used(self, on: bool) -> None:
@@ -213,7 +249,12 @@ class DfaView(QGraphicsView):
         self.refresh_colors()
 
     def node_color(self, name: str) -> str:
-        """'path' | 'error' | 'used' | 'idle' (exposed for tests)."""
+        """'stuck' | 'current' | 'visited' | 'path' | 'error' | 'used' | 'idle' (exposed for tests)."""
+        if self.sim is not None:
+            if name == self.sim.current:
+                return "stuck" if self.sim.stuck else "current"
+            if name in self.sim.visited:
+                return "visited"
         if name in self.path:
             return "path"
         if name in self.usage.error_states:
@@ -224,7 +265,13 @@ class DfaView(QGraphicsView):
         path_edges = set(zip(self.path, self.path[1:]))
         for name, node in self.nodes.items():
             kind = self.node_color(name)
-            if kind == "path":
+            if kind == "stuck":
+                node.paint_as(C_ERR_FILL, C_ERR_LINE, C_ERR_TEXT, 4)
+            elif kind == "current":
+                node.paint_as(C_PATH_FILL, C_PATH_LINE, C_PATH_TEXT, 4)
+            elif kind == "visited":
+                node.paint_as(C_SEEN_FILL, C_SEEN_LINE, C_SEEN_TEXT, 2)
+            elif kind == "path":
                 err = name in self.usage.error_states and name == self.path[-1]
                 node.paint_as(C_ERR_FILL if err else C_PATH_FILL,
                               C_ERR_LINE if err else C_PATH_LINE, C_ERR_TEXT if err else C_PATH_TEXT, 3)
@@ -238,9 +285,14 @@ class DfaView(QGraphicsView):
             node.setToolTip(node.base_tooltip + f"\nVisited {visits} time(s) by this program"
                             + ("\nA LEXICAL error stopped here" if name in self.usage.error_states else ""))
             node.setVisible(not self.only_used or name == "S0" or name in self.usage.states
-                            or name in self.path)
+                            or name in self.path or (self.sim is not None and name == self.sim.current))
+        sim_edge = self.sim.edge if self.sim is not None else None
         for key, item in self.edges.items():
-            if key in path_edges:
+            item.set_count(self.usage.edges.get(key, 0))
+            if key == sim_edge:
+                item.paint_as(C_PATH_LINE, 4, C_PATH_TEXT)
+                item.setZValue(1.6)
+            elif key in path_edges:
                 item.paint_as(C_PATH_LINE, 3.2, C_PATH_TEXT)
                 item.setZValue(1.5)
             elif key in self.usage.edges:
@@ -249,7 +301,7 @@ class DfaView(QGraphicsView):
             else:
                 item.paint_as(C_IDLE_LINE, 1.0, C_IDLE_TEXT)
                 item.setZValue(1)
-            used = key in self.usage.edges or key in path_edges
+            used = key in self.usage.edges or key in path_edges or key == sim_edge
             item.set_shown(not self.only_used or used)
 
     # ----------------------------------------------------------- view

@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QHBoxLayout, QLabel, QPl
 from .. import workbench as wb
 from ..lexer import LexResult, TokenTrace
 from . import theme
+from .dfa_sim_panel import DfaSimulator, LineSummaryView
 from .dfa_view import DfaView
 from .widgets import ERROR_BG, WARN_BG, SimpleTableModel, fit_columns, make_table_view, mono_font
 
@@ -28,6 +29,7 @@ def _section(title: str) -> QLabel:
 
 class LexicalPanel(QWidget):
     jump_requested = Signal(int, int)   # line, column
+    focus_changed = Signal(bool)        # Focus DFA on/off (the window hides/shows the syntax column)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -95,16 +97,24 @@ class LexicalPanel(QWidget):
         self.path_label.setWordWrap(True)
         self.path_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.path_label.setFont(mono_font())
-        legend = QLabel(f'<span style="color:{theme.PRIMARY}">■</span> used by this code &nbsp; '
-                        f'<span style="color:{theme.ACCENT}">■</span> selected token &nbsp; '
+        legend = QLabel(f'<span style="color:{theme.PRIMARY}">■</span> used by this code (×n = times taken) &nbsp; '
+                        f'<span style="color:{theme.ACCENT}">■</span> current state / selected token &nbsp; '
+                        '<span style="color:#FDBA74">■</span> visited so far &nbsp; '
                         f'<span style="color:{theme.ERROR}">■</span> lexical error &nbsp; '
                         '<span style="color:#CBD5E1">■</span> unused &nbsp; ◎ accepting '
-                        '&nbsp;·&nbsp; Ctrl+wheel zoom, drag to pan, hover for details')
+                        '&nbsp;·&nbsp; Ctrl+wheel zoom, drag to pan, hover for visit counts')
+        legend.setWordWrap(True)
         dfa_bar = QHBoxLayout()
         dfa_bar.addWidget(_section("Lexer DFA"))
         dfa_bar.addStretch(1)
         dfa_bar.addWidget(self.only_used_box)
         dfa_bar.addWidget(self.fit_btn)
+        self.focus_btn = QPushButton("Focus DFA")
+        self.focus_btn.setCheckable(True)
+        self.focus_btn.setToolTip("Hide the tokens and errors so the diagram, the summary and the simulation "
+                                  "get the whole column (click again to bring them back)")
+        self.focus_btn.toggled.connect(self.set_dfa_focus)
+        dfa_bar.addWidget(self.focus_btn)
         dfa_box = QWidget()
         dl = QVBoxLayout(dfa_box)
         dl.setContentsMargins(0, 0, 0, 0)
@@ -113,11 +123,38 @@ class LexicalPanel(QWidget):
         dl.addWidget(self.path_label)
         dl.addWidget(legend)
 
-        split = QSplitter(Qt.Vertical)
+        # d) step-by-step simulation (Line by line / Overall) and e) the per-line summary
+        self.sim = DfaSimulator(self.dfa)
+        self.summary = LineSummaryView()
+        self.summary.line_picked.connect(self.sim.show_line)
+        sim_box = QWidget()
+        sl = QVBoxLayout(sim_box)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.addWidget(_section("DFA simulation  (character by character)"))
+        sl.addWidget(self.sim, 1)
+        sum_box = QWidget()
+        su = QVBoxLayout(sum_box)
+        su.setContentsMargins(0, 0, 0, 0)
+        su.addWidget(_section("Overall summary  (per line)"))
+        su.addWidget(self.summary, 1)
+        # normal layout: diagram, summary and simulation stacked; Focus DFA: simulation on the right
+        self.diagram_split = QSplitter(Qt.Vertical)
+        self.diagram_split.addWidget(dfa_box)
+        self.diagram_split.addWidget(sum_box)
+        self.diagram_split.setChildrenCollapsible(False)
+        self.dfa_split = QSplitter(Qt.Vertical)
+        self.dfa_split.addWidget(self.diagram_split)
+        self.dfa_split.addWidget(sim_box)
+        self.dfa_split.setChildrenCollapsible(False)
+        self.diagram_split.setSizes([330, 130])
+        self.dfa_split.setSizes([460, 360])
+
+        self.split = split = QSplitter(Qt.Vertical)
         split.addWidget(tok_box)
         split.addWidget(err_box)
-        split.addWidget(dfa_box)
-        split.setSizes([180, 90, 640])
+        split.addWidget(self.dfa_split)
+        split.setSizes([160, 90, 790])
+        self._sizes_before_focus: list[int] | None = None
         split.setStretchFactor(2, 1)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 4, 4, 4)
@@ -125,6 +162,34 @@ class LexicalPanel(QWidget):
         lay.addWidget(split, 1)
 
     # ------------------------------------------------------------ update
+    def set_dfa_focus(self, on: bool) -> None:
+        """Give the DFA area the whole column (tokens and errors collapsed), or restore the layout."""
+        if self.focus_btn.isChecked() != on:
+            self.focus_btn.setChecked(on)          # re-enters through toggled
+            return
+        self.focus_changed.emit(on)               # first, so the window can widen this column
+        if on:
+            self._sizes_before_focus = self.split.sizes()
+            self.split.setSizes([0, 0, sum(self._sizes_before_focus)])
+            self.dfa_split.setOrientation(Qt.Horizontal)
+            self.dfa_split.setSizes([500, 500])     # proportions: the splitter scales them
+            self.diagram_split.setSizes([600, 400])
+        else:
+            self.dfa_split.setOrientation(Qt.Vertical)
+            if self._sizes_before_focus:
+                self.split.setSizes(self._sizes_before_focus)
+            self.diagram_split.setSizes([330, 130])
+            self.dfa_split.setSizes([460, 360])
+
+    @property
+    def dfa_focused(self) -> bool:
+        return self.focus_btn.isChecked()
+
+    def set_source(self, source: str) -> None:
+        """Feed the program text to the DFA simulation and the per-line summary."""
+        self.sim.set_source(source)
+        self.summary.set_run(self.sim.run)
+
     def update_lex(self, lex: LexResult, semantic: list | None = None) -> None:
         """semantic: SEMANTIC diagnostics of an accepted program; they share the error list."""
         self.lex = lex
@@ -162,7 +227,6 @@ class LexicalPanel(QWidget):
         theme.set_state(self.errors_status, "error" if (lex.errors or n_err) else ("warn" if n_warn else "ok"))
 
         self.dfa.set_usage(wb.dfa_usage(lex))
-        self.dfa.set_path([])
         self.path_label.setText("Click a token to see its exact path through the DFA.")
 
     # ------------------------------------------------------------ slots

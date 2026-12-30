@@ -182,6 +182,10 @@ class MainWindow(QMainWindow):
 
         self.lexical = LexicalPanel()
         self.lexical.jump_requested.connect(self.editor.go_to)
+        self.lexical.sim.char_stepped.connect(self.editor.highlight_char)
+        self.lexical.focus_changed.connect(self._dfa_focus)
+        self.editor.cursorPositionChanged.connect(
+            lambda: self.lexical.sim.follow_editor_line(self.editor.textCursor().blockNumber() + 1))
         self.syntax = SyntaxPanel()
         self.syntax.jump_requested.connect(self.editor.go_to)
         self.syntax.symbol_picked.connect(self._symbol_picked)
@@ -208,6 +212,7 @@ class MainWindow(QMainWindow):
         self.last_result = result
         semantic = result.semantic.diagnostics if result.semantic else []
         self.lexical.update_lex(result.lex, semantic)
+        self.lexical.set_source(source)
         self.syntax.show_result(result if method else None)
         lines = [d.line for d in result.lex.errors if d.line]
         if result.parse is not None and result.parse.error is not None:
@@ -215,6 +220,13 @@ class MainWindow(QMainWindow):
         lines += [d.line for d in semantic if not d.is_warning and d.line]
         self.editor.highlight_spans([])
         self.editor.highlight_lines(lines, [d.line for d in semantic if d.is_warning and d.line])
+
+    def _dfa_focus(self, on: bool) -> None:
+        """Focus DFA: the syntax column steps aside so the lexical column gets its width."""
+        self.syntax.setVisible(not on)
+        if on:
+            total = sum(self.splitter.sizes())
+            self.splitter.setSizes([max(360, total // 3), total - max(360, total // 3), 0])
 
     def _symbol_picked(self, spans: list) -> None:
         """Symbol Table row clicked: mark its declaration and every use, and show the declaration."""

@@ -119,8 +119,33 @@ class CodeEditor(QPlainTextEdit):
         return [(s.cursor.block().blockNumber() + 1, s.cursor.selectionStart() - s.cursor.block().position() + 1,
                  s.cursor.selectedText()) for s in getattr(self, "_span_selections", [])]
 
+    def highlight_char(self, line: int, col: int) -> None:
+        """Mark the character the DFA simulation is reading; (0, 0) clears it."""
+        self._char_selections = []
+        block = self.document().findBlockByNumber(line - 1)
+        if line > 0 and block.isValid():
+            cur = QTextCursor(block)
+            cur.movePosition(QTextCursor.Right, n=max(0, min(col - 1, block.length() - 1)))
+            if col <= block.length() - 1:            # past the end (the newline): an empty mark
+                cur.movePosition(QTextCursor.Right, QTextCursor.KeepAnchor, 1)
+            sel = QTextEdit.ExtraSelection()
+            sel.format.setBackground(QColor(theme.ACCENT))
+            sel.format.setForeground(QColor("white"))
+            sel.cursor = cur
+            self._char_selections.append(sel)
+        self._apply_selections()
+
+    def highlighted_char(self) -> tuple[int, int] | None:
+        """(line, col) of the simulation mark (for tests)."""
+        sels = getattr(self, "_char_selections", [])
+        if not sels:
+            return None
+        c = sels[0].cursor
+        return c.block().blockNumber() + 1, c.selectionStart() - c.block().position() + 1
+
     def _apply_selections(self) -> None:
-        self.setExtraSelections(getattr(self, "_line_selections", []) + getattr(self, "_span_selections", []))
+        self.setExtraSelections(getattr(self, "_line_selections", []) + getattr(self, "_span_selections", [])
+                                + getattr(self, "_char_selections", []))
 
     def go_to(self, line: int, column: int) -> None:
         block = self.document().findBlockByNumber(max(0, line - 1))

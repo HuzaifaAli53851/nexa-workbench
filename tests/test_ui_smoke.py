@@ -13,9 +13,11 @@ import pytest  # noqa: E402
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from nexa import workbench as wb  # noqa: E402
+from nexa.ui import theme  # noqa: E402
 from nexa.lexer import TRANSITIONS, tokenize  # noqa: E402
 from nexa.ui.dfa_view import StateNode  # noqa: E402
 from nexa.ui.main_window import DEFAULT_SOURCE, MainWindow, example_files  # noqa: E402
@@ -49,6 +51,8 @@ def reset_window(w: MainWindow) -> MainWindow:
     w.syntax.states_view.search.setText("")
     w.lexical.only_used_box.setChecked(False)
     w.lexical.set_token_view("Table view")
+    w.lexical.set_dfa_focus(False)
+    w.lexical.sim.show_line(1)                        # Line by line mode, line 1, reset
     w.current_file = None
     w.editor.setPlainText(DEFAULT_SOURCE)
     w.editor.document().setModified(False)            # or load_file() would ask "Discard changes?"
@@ -76,6 +80,8 @@ def window_state(w: MainWindow) -> dict:
         "token_view": w.lexical.token_view_mode, "stream": w.lexical.stream_text(),
         "dfa_path": list(w.lexical.dfa.path), "path_label": w.lexical.path_label.text(),
         "debounce": w._debounce.isActive(),
+        "sim": (w.lexical.sim.mode, w.lexical.sim.line, w.lexical.sim.index, w.lexical.sim.timer.isActive()),
+        "dfa_focus": (w.lexical.dfa_focused, w.syntax.isHidden()),
     }
 
 
@@ -87,6 +93,9 @@ def test_reset_window_matches_fresh_window(shared_window):
     w.syntax.prefer_shift_box.setChecked(True)
     w.lexical.only_used_box.setChecked(True)
     w.lexical.view_buttons.button(1).click()
+    w.lexical.focus_btn.click()
+    w.lexical.sim.set_mode("Overall")
+    w.lexical.sim.next()
     w.show_compiler()
     w.editor.setPlainText("BEGIN #")
     reset_window(w)
@@ -406,3 +415,152 @@ def test_semantic_errors_in_status_and_error_list(win):
     win.editor.setPlainText("BEGIN\nNUM x := 1/\nCHECK (TRUE) { NUM x := 2/ }\nFINISH")
     win.refresh()
     assert syn.status_label.text() == "ACCEPTED - 0 semantic errors, 1 warning(s)   (LL(1))"
+
+
+# ------------------------------------------------------------------ DFA simulation
+def sim_rows(sim):
+    m = sim.table.model()
+    return [[m.index(r, c).data() for c in range(m.columnCount())] for r in range(m.rowCount())]
+
+
+def test_dfa_sim_line_by_line_steps(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    sim, dfa = win.lexical.sim, win.lexical.dfa
+    assert sim.mode == "Line by line" and sim.mode_buttons.button(0).isChecked()
+    sim.show_line(3)                                         # NUM age := 20/
+    assert sim.index == -1 and len(sim.steps) == 14
+    assert [sim.table.model().headerData(c, Qt.Horizontal) for c in range(6)] == [
+        "Col", "Char", "Class", "From", "To", "Action"]
+    assert dfa.node_color("S0") == "current" and win.editor.highlighted_char() is None
+    sim.next_btn.click()                                     # 'N': S0 -> SID
+    assert sim.index == 0 and dfa.node_color("SID") == "current" and dfa.sim.edge == ("S0", "SID")
+    assert sim.table.currentIndex().row() == 0 and win.editor.highlighted_char() == (3, 1)
+    assert sim.progress.text() == "Step 1 / 14 on line 3"
+    for _ in range(2):
+        sim.next_btn.click()                                 # 'U', 'M': keyword check
+    assert "keyword check: 'NUM' is a reserved word -> NUM" in sim.explain.text()
+    assert sim.tokens_view.toPlainText() == "<NUM, NUM>"
+    sim.next_btn.click()                                     # space: skip
+    sim.next_btn.click()                                     # 'a': S0 -> SID, SID visited before
+    assert dfa.node_color("SID") == "current" and dfa.node_color("S0") == "visited"
+    sim.prev_btn.click()
+    assert sim.index == 3 and dfa.node_color("S0") == "current" and dfa.sim.edge is None
+    sim.end_btn.click()
+    assert sim.index == 13 and dfa.node_color("SSLASH") == "current"
+    assert sim.tokens_view.toPlainText() == "<NUM, NUM> <ID, age> <ASSIGN, :=> <INT_LIT, 20> <TERMINATOR, />"
+    assert win.editor.highlighted_char() == (3, 14) and sim.table.currentIndex().row() == 13
+    sim.reset_btn.click()
+    assert sim.index == -1 and dfa.node_color("S0") == "current" and win.editor.highlighted_char() is None
+    assert sim.tokens_view.toPlainText() == "(none yet)"
+
+
+def test_dfa_sim_play_pause_and_speed(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    sim = win.lexical.sim
+    sim.show_line(2)
+    sim.speed.setValue(10)
+    assert sim.timer.interval() == 100
+    sim.play_btn.click()
+    assert sim.timer.isActive() and sim.play_btn.text() == "|| Pause"
+    sim._tick()
+    sim._tick()
+    assert sim.index == 1
+    sim.play_btn.click()
+    assert not sim.timer.isActive() and sim.play_btn.text() == "> Play"
+    sim.play_btn.click()
+    for _ in range(10):
+        sim._tick()
+    assert sim.index == 4 and not sim.timer.isActive()       # BEGIN has 5 steps: stops at the end
+
+
+def test_dfa_sim_overall_mode_crosses_lines(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    sim, dfa = win.lexical.sim, win.lexical.dfa
+    sim.mode_buttons.button(1).click()
+    assert sim.mode == "Overall" and len(sim.steps) == len(win.editor.toPlainText())
+    assert sim.table.model().headerData(0, Qt.Horizontal) == "Line"
+    sim.line_spin.setValue(2)                                # jumps to the first step of line 2
+    assert (sim.current_step.line, sim.current_step.column) == (2, 1)
+    assert sim.progress.text() == f"Step {sim.index + 1} / {len(sim.steps)} - line 2"
+    for _ in range(5):
+        sim.next_btn.click()                                 # E G I N, then the newline
+    assert sim.current_step.is_newline and sim.current_step.line == 2
+    assert sim.current_step.action == "skip whitespace (newline)"
+    sim.next_btn.click()                                     # no stop: straight into line 3
+    assert (sim.current_step.line, sim.current_step.column) == (3, 1)
+    assert sim.progress.text().endswith("- line 3") and sim.line_spin.value() == 3
+    assert dfa.node_color("SID") == "current" and win.editor.highlighted_char() == (3, 1)
+    assert "<BEGIN, BEGIN>" in sim.tokens_view.toPlainText()
+    # switching back keeps the character: line 3, column 1
+    sim.set_mode("Line by line")
+    assert sim.line == 3 and sim.index == 0 and len(sim.steps) == 14
+
+
+def test_dfa_sim_follows_the_editor_cursor_in_line_mode(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    sim = win.lexical.sim
+    win.editor.go_to(5, 3)
+    assert sim.line == 5 and sim.line_spin.value() == 5 and sim.index == -1
+    sim.set_mode("Overall")
+    sim.next()
+    before = sim.index
+    win.editor.go_to(2, 1)
+    assert sim.mode == "Overall" and sim.index == before                 # Overall mode does not follow
+
+
+def test_dfa_summary_row_switches_to_line_mode(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    lex = win.lexical
+    rows = [[lex.summary.table.model().index(r, c).data() for c in range(4)]
+            for r in range(lex.summary.table.model().rowCount())]
+    assert rows[2] == ["3", "<NUM, NUM> <ID, age> <ASSIGN, :=> <INT_LIT, 20> <TERMINATOR, />",
+                       "S0 SID SASSIGN SASSIGN_END SINT SSLASH", ""]
+    lex.sim.set_mode("Overall")
+    lex.summary.pick_row(3)
+    assert lex.sim.mode == "Line by line" and lex.sim.line == 4 and lex.sim.mode_buttons.button(0).isChecked()
+    assert lex.sim.line_spin.value() == 4 and lex.sim.steps[0].line == 4
+    # edge counts on the diagram and visit counts on hover
+    edge = lex.dfa.edges[("SID", "SID")]
+    assert edge.count_item.isVisible() and edge.count_item.text() == f"×{lex.sim.run.edge_counts[('SID', 'SID')]}"
+    assert not lex.dfa.edges[("SDOT", "SDEC")].count_item.isVisible()
+    assert f"Visited {lex.sim.run.state_visits['SID']} time(s)" in lex.dfa.nodes["SID"].toolTip()
+
+
+def test_dfa_sim_error_line_shows_the_stuck_state_in_red(win):
+    win.load_file(EXAMPLES / "invalid" / "lexical_errors.nx")
+    lex = win.lexical
+    assert lex.summary.table.model().data(lex.summary.table.model().index(1, 3), Qt.BackgroundRole) is not None
+    lex.summary.pick_row(1)                                  # NUM a := 12abc/
+    sim = lex.sim
+    err = next(i for i, s in enumerate(sim.steps) if s.kind == "error")
+    sim.go_to(err - 1)
+    assert lex.dfa.node_color("SBADNUM") == "current"
+    sim.next_btn.click()
+    assert lex.dfa.node_color("SBADNUM") == "stuck"
+    assert sim.explain.text().startswith("'c' (letter): SBADNUM → SBADNUM.  ERROR: malformed numeric literal '12abc'")
+    m = sim.table.model()
+    assert m.data(m.index(err, 5)) == "ERROR: malformed numeric literal '12abc'"
+    assert QColor(m.data(m.index(err, 0), Qt.BackgroundRole)).name() == theme.ERROR_BG.lower()
+    sim.next_btn.click()                                     # recovery: '/' is read from S0 again
+    assert lex.dfa.node_color("SSLASH") == "current" and lex.dfa.node_color("SBADNUM") == "visited"
+
+
+def test_focus_dfa_gives_the_simulation_room(win):
+    win.show_compiler()
+    lex = win.lexical
+    lex.focus_btn.click()
+    assert lex.dfa_focused and win.syntax.isHidden() and lex.dfa_split.orientation() == Qt.Horizontal
+    assert lex.split.sizes()[:2] == [0, 0]
+    lex.focus_btn.click()
+    assert not lex.dfa_focused and not win.syntax.isHidden() and lex.dfa_split.orientation() == Qt.Vertical
+    assert lex.split.sizes()[0] > 0
+
+
+def test_token_click_still_shows_its_path(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    lex = win.lexical
+    lex.sim.show_line(3)
+    lex.sim.next()
+    lex.tokens_view.setCurrentIndex(lex.tokens_view.model().index(2, 0))    # 'age'
+    assert lex.dfa.sim is None and lex.dfa.path == ["S0", "SID", "SID", "SID"]
+    assert lex.dfa.node_color("SID") == "path"
