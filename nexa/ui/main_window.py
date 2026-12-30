@@ -31,6 +31,7 @@ from .lexical_panel import LexicalPanel
 from . import theme
 from .nav import PhaseBar, Sidebar
 from .phase_pages import ComingSoonPage
+from .semantic_panel import SemanticPanel
 from .phases import PHASES
 from .syntax_panel import SyntaxPanel
 from .widgets import CodeEditor, ElidedLabel
@@ -297,11 +298,14 @@ class MainWindow(QMainWindow):
         self.lexical.open_simulator.connect(self.open_simulator)
         self.syntax = SyntaxPanel()
         self.syntax.jump_requested.connect(self.go_to_source)
-        self.syntax.symbol_picked.connect(self._symbol_picked)
         self.syntax.method_changed.connect(self._method_changed)
         self.syntax.options_changed.connect(self.refresh)
-        self.phase_pages: dict[int, QWidget] = {1: self.lexical, 2: self.syntax}
-        for ph in PHASES[2:]:
+        self.syntax.open_lab.connect(self.show_lab)
+        self.semantic = SemanticPanel()
+        self.semantic.jump_requested.connect(self.go_to_source)
+        self.semantic.symbol_picked.connect(self._symbol_picked)
+        self.phase_pages: dict[int, QWidget] = {1: self.lexical, 2: self.syntax, 3: self.semantic}
+        for ph in PHASES[3:]:
             self.phase_pages[ph.number] = ComingSoonPage(ph)
         self.phase_stack = PageStack()
         for n in sorted(self.phase_pages):
@@ -355,17 +359,18 @@ class MainWindow(QMainWindow):
         else:
             result = wb.run(source, method, prefer_shift=self.syntax.prefer_shift)
         self.last_result = result
+        self.phase_status = wb.phase_status(result)
         semantic = result.semantic.diagnostics if result.semantic else []
-        self.lexical.update_lex(result.lex, semantic)
+        self.lexical.update_lex(result.lex)
         self.lexical.set_source(source)
         self.syntax.show_result(result if method else None)
+        self.semantic.show_result(result if method else None, self.phase_status[3])
         lines = [d.line for d in result.lex.errors if d.line]
         if result.parse is not None and result.parse.error is not None:
             lines.append(result.parse.error.line)
         lines += [d.line for d in semantic if not d.is_warning and d.line]
         self.editor.highlight_spans([])
         self.editor.highlight_lines(lines, [d.line for d in semantic if d.is_warning and d.line])
-        self.phase_status = wb.phase_status(result)
         self.sidebar.set_phase_badges(self.phase_status)
         self.phase_bar.set_status(self.phase_status)
 

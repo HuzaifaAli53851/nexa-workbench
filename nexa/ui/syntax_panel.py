@@ -1,4 +1,8 @@
-"""Right column: Syntax Analysis for the parser the user selects."""
+"""Phase 2 page: Syntax Analysis for the parser chosen in the options row.
+
+Tabs: Grammar | FIRST / FOLLOW | Parsing Table | LR States (LR methods) | Stack Trace | Parse Tree |
+Conflicts (n). The AST and the symbol table are on the phase 3 page (nexa/ui/semantic_panel.py).
+"""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
@@ -13,7 +17,8 @@ from ..parsers.lr_driver import PREFER_SHIFT_NOTE
 from ..tokens import END_MARKER
 from . import theme
 from .lr_states_view import LRStatesView
-from .symbol_table_view import SymbolTableView
+from .phase_pages import PhaseHeader, mark_tab
+from .phases import phase
 from .widgets import ERROR_BG, OK_BG, WARN_BG, SimpleTableModel, fit_columns, make_table_view, mono_font
 
 PLACEHOLDER = "-- Select a parser --"
@@ -44,26 +49,21 @@ class SyntaxPanel(QWidget):
     method_changed = Signal(str)
     options_changed = Signal()          # the LR(0) prefer-shift checkbox was toggled
     jump_requested = Signal(int, int)
-    symbol_picked = Signal(list)             # (line, col, length) spans to highlight in the editor
+    open_lab = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        title = QLabel("Syntax Analysis")
-        tf = title.font()
-        tf.setPointSize(tf.pointSize() + 3)
-        tf.setBold(True)
-        title.setFont(tf)
-        title.setWordWrap(True)
+        self.header_box = PhaseHeader(f"{phase(2).glyph}  Syntax Analysis", "Open Grammar Lab ▶",
+                                      "Check left recursion, non-determinism and ambiguity of the grammar")
+        self.lab_button = self.header_box.button
+        self.lab_button.clicked.connect(self.open_lab)
+        self.status_label = self.header_box.status
 
         # the selector is shown in the compiler page's options row (phases 2 and 3 share it)
         self.parser_box = QComboBox()
         self.parser_box.addItem(PLACEHOLDER)
         self.parser_box.addItems(wb.PARSER_METHODS)
         self.parser_box.currentIndexChanged.connect(self._on_method)
-        self.header = QHBoxLayout()
-        self.header.addWidget(title)
-        self.header.addStretch(1)
-        bar = self.header
 
         # LR(0) teaching demo. Visible only for LR(0), unchecked by default.
         self.prefer_shift_box = QCheckBox(PREFER_SHIFT_LABEL)
@@ -84,22 +84,20 @@ class SyntaxPanel(QWidget):
         self.placeholder.setFont(theme.ui_font(12))
 
         # page 1: lexical errors block parsing
-        self.lexerr_title = _big_label("Fix the lexical errors first")
-        theme.set_state(self.lexerr_title, "error")
+        self.lexerr_title = _big_label("The parser only runs on a token stream without lexical errors. "
+                                       "Click an error to jump to it.", size=11)
         self.lexerr_view = make_table_view()
         self.lexerr_view.setWordWrap(True)
-        self.lexerr_view.doubleClicked.connect(
+        self.lexerr_view.clicked.connect(
             lambda i: self._jump(self.lexerr_view.model().rows[i.row()]))
-        lexerr_page = _page(self.lexerr_title,
-                            QLabel("The parser only runs on a token stream without lexical errors."),
-                            self.lexerr_view)
+        lexerr_page = _page(self.lexerr_title, self.lexerr_view)
 
         # page 2: the analysis
-        self.status_label = _big_label(size=16)
         self.detail_label = _big_label(size=10)
+        self.detail_label.setFont(theme.ui_font(10))
         self.tabs = QTabWidget()
         self._build_tab_widgets()
-        analysis_page = _page(self.status_label, self.detail_label, self.tabs)
+        analysis_page = _page(self.detail_label, self.tabs)
 
         self.stack = QStackedWidget()
         self.stack.addWidget(self.placeholder)
@@ -111,7 +109,8 @@ class SyntaxPanel(QWidget):
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 8, 8, 8)
-        lay.addLayout(bar)
+        lay.setSpacing(8)
+        lay.addWidget(self.header_box)
         lay.addWidget(self.prefer_shift_box)
         lay.addWidget(self.prefer_shift_banner)
         lay.addWidget(self.stack, 1)
@@ -147,15 +146,6 @@ class SyntaxPanel(QWidget):
         self.tree.setHeaderLabels(["Parse tree", "Line:Col"])
         self.tree.setColumnWidth(0, 480)
 
-        # AST: only shown after an ACCEPTED parse (see _set_result_tabs)
-        self.ast_tree = QTreeWidget()
-        self.ast_tree.setHeaderLabels(["Abstract syntax tree", "Line:Col"])
-        self.ast_tree.setColumnWidth(0, 420)
-        self.ast_tree.setToolTip("Double-click a node to jump to it in the editor")
-        self.ast_tree.itemDoubleClicked.connect(self._ast_jump)
-        self.symbol_view = SymbolTableView()
-        self.symbol_view.symbol_picked.connect(self.symbol_picked)
-
         self.conflict_caption = _big_label(size=11)
         self.conflict_view = make_table_view()
         self.conflict_view.setWordWrap(True)
@@ -186,24 +176,21 @@ class SyntaxPanel(QWidget):
         self.method_changed.emit(method or "")
 
     def _setup_tabs(self, method: str) -> None:
-        if method == "LL(1)":
-            pages = [(self.grammar_text, "Grammar"), (self.firstfollow_view, "FIRST / FOLLOW"),
-                     (self.table_page, "LL(1) Parsing Table"), (self.trace_view, "Stack Trace"),
-                     (self.tree, "Parse Tree"), (self.conflict_page, "Conflicts")]
-        else:
-            pages = [(self.grammar_text, "Grammar")]
-            if method == "SLR(1)":
-                pages.append((self.firstfollow_view, "FIRST / FOLLOW"))
-            pages += [(self.states_view, "LR States"), (self.table_page, "ACTION / GOTO Table"),
-                      (self.trace_view, "Stack Trace"), (self.tree, "Parse Tree"),
-                      (self.conflict_page, "Conflicts")]
+        """Grammar | FIRST / FOLLOW | Parsing Table | LR States (LR only) | Stack Trace | Parse Tree |
+        Conflicts (n)."""
+        table = "LL(1) Parsing Table" if method == "LL(1)" else "ACTION / GOTO Table"
+        pages = [(self.grammar_text, "Grammar"), (self.firstfollow_view, "FIRST / FOLLOW"),
+                 (self.table_page, table)]
+        if method != "LL(1)":
+            pages.append((self.states_view, "LR States"))
             self.states_view.set_method(method)
+        pages += [(self.trace_view, "Stack Trace"), (self.tree, "Parse Tree"), (self.conflict_page, "Conflicts")]
         self._fill_table(method)
         self._fill_conflicts(method)
         for w, title in pages:
-            if w is self.conflict_page:
-                title = f"Conflicts ({self.conflict_count})"
             self.tabs.addTab(w, title)
+        i = self.tabs.indexOf(self.conflict_page)
+        mark_tab(self.tabs, i, "Conflicts", self.conflict_count, "error" if self.conflict_count else "")
 
     def _update_banner(self) -> None:
         self.prefer_shift_banner.setVisible(self.prefer_shift)
@@ -287,10 +274,11 @@ class SyntaxPanel(QWidget):
         self._update_banner()
         if result is None or self.method is None:
             self.stack.setCurrentIndex(0)
+            self.header_box.set_status("No parser chosen", "muted")
             return
         if not result.lex.ok:
             rows = [[d.phase, str(d.line), str(d.column), d.message] for d in result.lex.errors]
-            self.lexerr_title.setText(f"Fix the lexical errors first  ({len(rows)})")
+            self.header_box.set_status(f"Not run: fix the {len(rows)} lexical error(s) first (phase 1)", "error")
             self.lexerr_view.setModel(SimpleTableModel(
                 ["Phase", "Line", "Col", "Message"], rows,
                 row_colors={i: ERROR_BG for i in range(len(rows))}))
@@ -303,25 +291,14 @@ class SyntaxPanel(QWidget):
         parse = result.parse
         demo = " - prefer-shift demo" if result.prefer_shift else ""
         if result.accepted:
-            sem = result.semantic
-            if sem is None:                       # prefer-shift demo: not a real parse, not analysed
-                self.status_label.setText(f"ACCEPTED   ({method}{demo})")
-                theme.set_state(self.status_label, "ok")
-            else:
-                self.status_label.setText(f"{wb.semantic_status(result)}   ({method})")
-                theme.set_state(self.status_label, "error" if sem.errors else ("warn" if sem.warnings else "ok"))
-            details = (f"{len(result.lex.tokens)} tokens, {len(parse.steps)} parser steps, "
-                       f"{parse.tree.count()} parse tree nodes")
-            if sem is not None:
-                details += (f", {len(sem.table.symbols())} symbols in {len(sem.table.scopes)} scopes"
-                            f" - see the error list for the {len(sem.diagnostics)} SEMANTIC diagnostic(s)"
-                            if sem.diagnostics else f", {len(sem.table.symbols())} symbols in "
-                                                    f"{len(sem.table.scopes)} scopes")
-            self.detail_label.setText(details + ".")
+            self.header_box.set_status(f"ACCEPTED   ({method}{demo})", "warn" if demo else "ok")
+            self.detail_label.setText(f"{len(result.lex.tokens)} tokens, {len(parse.steps)} parser steps, "
+                                      f"{parse.tree.count()} parse tree nodes. "
+                                      + ("Semantic analysis: phase 3." if not demo else
+                                         "The prefer-shift demo is not a real parse: phase 3 does not run."))
         else:
             e = parse.error
-            self.status_label.setText(f"REJECTED   ({method}{demo})")
-            theme.set_state(self.status_label, "error")
+            self.header_box.set_status(f"REJECTED   ({method}{demo})", "error")
             self.detail_label.setText(str(e))   # e.g. "SYNTAX ERROR at line 3, column 1: ..."
         rows = [[str(s.step), s.stack if len(s.stack) <= 60 else "… " + s.stack[-58:], s.input, s.action]
                 for s in parse.steps]
@@ -334,49 +311,6 @@ class SyntaxPanel(QWidget):
             self.trace_view.setColumnWidth(col, width)
         if parse.tree is not None:
             self._fill_tree(parse.tree, partial=not parse.accepted)
-        self._set_result_tabs(result)
-
-    # tabs that exist only after an ACCEPTED parse, inserted after "Parse Tree"
-    def _result_tabs(self) -> list[tuple[QWidget, str]]:
-        return [(self.ast_tree, "AST"), (self.symbol_view, "Symbol Table")]
-
-    def _set_result_tabs(self, result: wb.RunResult) -> None:
-        show = result.ast is not None
-        for w, title in self._result_tabs():
-            i = self.tabs.indexOf(w)
-            if show and i < 0:
-                titles = self.tab_titles()
-                after = max(titles.index("Parse Tree"),
-                            *(self.tabs.indexOf(x) for x, _ in self._result_tabs()))
-                self.tabs.insertTab(after + 1, w, title)
-            elif not show and i >= 0:
-                self.tabs.removeTab(i)
-        self.ast_tree.clear()
-        if show:
-            self._fill_ast(result.ast)
-        self.symbol_view.set_result(result.semantic)
-
-    def _fill_ast(self, program) -> None:
-        navy, muted = QColor(theme.PRIMARY), QColor(theme.MUTED)
-
-        def add(parent, node, role: str):
-            item = QTreeWidgetItem([(f"{role}: " if role else "") + node.summary(), f"{node.line}:{node.col}"])
-            item.setData(0, Qt.UserRole, (node.line, node.col))
-            item.setForeground(0, navy)
-            item.setForeground(1, muted)
-            if isinstance(parent, QTreeWidgetItem):
-                parent.addChild(item)
-            else:
-                parent.addTopLevelItem(item)
-            for r, c in node.children():
-                add(item, c, r)
-
-        add(self.ast_tree, program, "")
-        self.ast_tree.expandAll()
-
-    def _ast_jump(self, item, _col) -> None:
-        line, col = item.data(0, Qt.UserRole)
-        self.jump_requested.emit(line, col)
 
     def _fill_tree(self, root, partial: bool) -> None:
         def add(parent_item, node):

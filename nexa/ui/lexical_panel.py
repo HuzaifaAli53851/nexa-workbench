@@ -1,10 +1,13 @@
-"""Middle column: live Lexical Analysis (tokens, lexical errors, DFA diagram)."""
+"""Phase 1 page: live Lexical Analysis.
+
+Tabs, each using the full height: Tokens (Table / Stream) | Errors (n) | DFA Diagram | Line Summary.
+"Open DFA Simulator ▶" in the page header opens the simulator page on the editor's line.
+"""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton,
-                               QSplitter, QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
+                               QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
 
 from .. import dfa_sim
 from .. import workbench as wb
@@ -12,7 +15,9 @@ from ..lexer import LexResult, TokenTrace
 from . import theme
 from .dfa_sim_panel import LineSummaryView
 from .dfa_view import DfaView
-from .widgets import ERROR_BG, WARN_BG, ElidedLabel, SimpleTableModel, fit_columns, make_table_view, mono_font
+from .phase_pages import PhaseHeader, mark_tab
+from .phases import phase
+from .widgets import ERROR_BG, ElidedLabel, SimpleTableModel, fit_columns, make_table_view, mono_font
 
 TOKEN_HEADERS = ["#", "Line:Col", "Category", "Token type", "Lexeme"]
 ERROR_HEADERS = ["Phase", "Line", "Col", "Message"]
@@ -29,12 +34,10 @@ def _section(title: str) -> QLabel:
 
 
 class LexicalPanel(QWidget):
-    """Tabs instead of a long stack: Tokens (+ errors), DFA Diagram, Line Summary.
-    Each tab uses the full panel height."""
     jump_requested = Signal(int, int)    # line, column
     open_simulator = Signal(int)         # open the DFA Simulator on this line (0 = the editor's line)
 
-    TOKENS_TAB, DIAGRAM_TAB, SUMMARY_TAB = 0, 1, 2
+    TOKENS_TAB, ERRORS_TAB, DIAGRAM_TAB, SUMMARY_TAB = 0, 1, 2, 3
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -43,9 +46,13 @@ class LexicalPanel(QWidget):
         self.source: str | None = None
         self._trace_at: dict[tuple[int, int], TokenTrace] = {}
 
-        title = _section("Lexical Analysis  (live)")
+        self.header = PhaseHeader(f"{phase(1).glyph}  Lexical Analysis  (live)", "Open DFA Simulator ▶",
+                                  "Step through the lexer DFA character by character, one line or the "
+                                  "whole program (opens on the editor's line)")
+        self.sim_button = self.header.button
+        self.sim_button.clicked.connect(lambda: self.open_simulator.emit(0))
 
-        # ---- a) Tokens tab: Table / Stream toggle, the tokens, the error list under them
+        # ---- a) Tokens tab: Table / Stream toggle, the tokens, the DFA path of the clicked token
         self.tokens_view = make_table_view()
         self.tokens_caption = _section("Tokens")
         self.stream_view = QPlainTextEdit(readOnly=True)
@@ -81,38 +88,29 @@ class LexicalPanel(QWidget):
         tl.addWidget(self.token_stack, 1)
         tl.addWidget(self.token_path_label)
 
+        # ---- b) Errors tab: the lexical errors, full height (SEMANTIC errors are on the phase 3 page)
         self.errors_status = QLabel()
         self.errors_status.setFont(theme.ui_font(11, bold=True))
         self.errors_view = make_table_view()
         self.errors_view.setWordWrap(True)
-        self.errors_view.doubleClicked.connect(self._jump)
-        self.errors_view.setToolTip("Double-click to jump to the line; click a lexical error to show its DFA path")
-        self.diagnostics = []       # rows of the error list: lexical errors, then SEMANTIC errors/warnings
+        self.errors_view.clicked.connect(self._jump)
+        self.errors_view.setToolTip("Click an error to jump to it in the code and to see its DFA path")
+        self.diagnostics = []       # rows of the error list
         self.err_box = err_box = QWidget()
         el = QVBoxLayout(err_box)
-        el.setContentsMargins(0, 0, 0, 0)
+        el.setContentsMargins(0, 8, 0, 0)
         el.setSpacing(8)
-        el.addWidget(_section("Errors  (lexical and semantic)"))
         el.addWidget(self.errors_status)
         el.addWidget(self.errors_view, 1)
-        self.tokens_split = QSplitter(Qt.Vertical)
-        self.tokens_split.addWidget(tok_box)
-        self.tokens_split.addWidget(err_box)
-        self.tokens_split.setChildrenCollapsible(False)
-        self.tokens_split.setStretchFactor(0, 3)
-        self.tokens_split.setStretchFactor(1, 2)
 
-        # ---- b) DFA Diagram tab: the diagram fills the tab
+        # ---- c) DFA Diagram tab: the diagram fills the tab
         self.dfa = DfaView()
         self.fit_btn = QPushButton("Fit")
         self.fit_btn.setToolTip("Fit the whole diagram into the view")
         self.fit_btn.clicked.connect(self.dfa.fit)
-        self.only_used_box = QCheckBox("Show only states used by this code")
+        self.only_used_box = QCheckBox("Only used states")
+        self.only_used_box.setToolTip("Show only the states used by this code (hide the others)")
         self.only_used_box.toggled.connect(self._only_used)
-        self.sim_button = QPushButton("Open DFA Simulator ▶")
-        self.sim_button.setObjectName("primaryButton")
-        self.sim_button.setToolTip("Step through the DFA character by character, one line or the whole program")
-        self.sim_button.clicked.connect(lambda: self.open_simulator.emit(0))
         self.path_label = ElidedLabel(PATH_HINT, mode=Qt.ElideRight)
         self.path_label.setFont(mono_font())
         legend = QLabel(f'<span style="color:{theme.PRIMARY}">■</span> used &nbsp;'
@@ -127,8 +125,8 @@ class LexicalPanel(QWidget):
         dfa_bar.setSpacing(8)
         dfa_bar.addWidget(_section("Lexer DFA"))
         dfa_bar.addStretch(1)
+        dfa_bar.addWidget(self.only_used_box)
         dfa_bar.addWidget(self.fit_btn)
-        dfa_bar.addWidget(self.sim_button)
 
         dfa_box = QWidget()
         dl = QVBoxLayout(dfa_box)
@@ -137,10 +135,9 @@ class LexicalPanel(QWidget):
         dl.addLayout(dfa_bar)
         dl.addWidget(self.dfa, 1)
         dl.addWidget(self.path_label)
-        dl.addWidget(self.only_used_box)
         dl.addWidget(legend)
 
-        # ---- c) Line Summary tab
+        # ---- d) Line Summary tab
         self.summary = LineSummaryView()
         self.summary.line_picked.connect(self.open_simulator.emit)
         sum_box = QWidget()
@@ -150,7 +147,8 @@ class LexicalPanel(QWidget):
 
         self.tabs = QTabWidget()
         self.tabs.tabBar().setObjectName("lexTabs")
-        self.tabs.addTab(self.tokens_split, "Tokens")
+        self.tabs.addTab(tok_box, "Tokens")
+        self.tabs.addTab(err_box, "Errors (0)")
         self.tabs.addTab(dfa_box, "DFA Diagram")
         self.tabs.addTab(sum_box, "Line Summary")
         self.tabs.setTabToolTip(self.SUMMARY_TAB, "Tokens, states and errors of every line; "
@@ -160,7 +158,7 @@ class LexicalPanel(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 8, 8, 8)
         lay.setSpacing(8)
-        lay.addWidget(title)
+        lay.addWidget(self.header)
         lay.addWidget(self.tabs, 1)
 
     # ------------------------------------------------------------ update
@@ -183,8 +181,7 @@ class LexicalPanel(QWidget):
         self.run = dfa_sim.simulate(source)
         self.summary.set_run(self.run)
 
-    def update_lex(self, lex: LexResult, semantic: list | None = None) -> None:
-        """semantic: SEMANTIC diagnostics of an accepted program; they share the error list."""
+    def update_lex(self, lex: LexResult) -> None:
         self.lex = lex
         self._trace_at = {(tr.line, tr.column): tr for tr in lex.traces}
         rows = [[str(i + 1), f"{t.line}:{t.column}", t.category, t.type, t.lexeme]
@@ -198,43 +195,20 @@ class LexicalPanel(QWidget):
         self.stream_view.setPlainText(_keep_pairs_together(text, self._stream_spans))
         self.stream_view.blockSignals(False)
 
-        semantic = list(semantic or [])
-        self.diagnostics = list(lex.errors) + semantic
-        erows = [[d.phase, str(d.line), str(d.column), ("Warning: " if d.is_warning else "") + d.message]
-                 for d in self.diagnostics]
+        self.diagnostics = list(lex.errors)
+        erows = [[d.phase, str(d.line), str(d.column), d.message] for d in self.diagnostics]
         self.errors_view.setModel(SimpleTableModel(
-            ERROR_HEADERS, erows,
-            row_colors={i: WARN_BG if d.is_warning else ERROR_BG for i, d in enumerate(self.diagnostics)}))
+            ERROR_HEADERS, erows, row_colors={i: ERROR_BG for i in range(len(erows))}))
         fit_columns(self.errors_view)
         self.errors_view.selectionModel().currentRowChanged.connect(self._error_picked)
         self.errors_view.setVisible(bool(erows))
-        # clean: only the status line, the tokens get the room; with errors: a real list (5+ rows)
-        self.err_box.setMaximumHeight(16777215 if erows else 64)
-        if erows:      # the list as tall as its rows need (header + up to 8 rows), the tokens keep the rest
-            total = max(sum(self.tokens_split.sizes()), 500)
-            want = 110 + self.errors_view.verticalHeader().defaultSectionSize() * min(len(erows), 8)
-            err_h = max(200, min(want, int(total * 0.45)))
-            self.tokens_split.setSizes([total - err_h, err_h])
-        n_err = sum(1 for d in semantic if not d.is_warning)
-        n_warn = len(semantic) - n_err
-        parts = [f"{len(lex.errors)} lexical error(s)" if lex.errors else "No lexical errors"]
-        if n_err:
-            parts.append(f"{n_err} semantic error(s)")
-        if n_warn:
-            parts.append(f"{n_warn} semantic warning(s)")
-        self.errors_status.setText(" · ".join(parts))
-        theme.set_state(self.errors_status, "error" if (lex.errors or n_err) else ("warn" if n_warn else "ok"))
-        errors = len(lex.errors) + n_err
-        if errors:
-            label, color = f"Tokens  ({errors} error{'s' if errors != 1 else ''})", theme.ERROR
-        elif n_warn:
-            label, color = f"Tokens  ({n_warn} warning{'s' if n_warn != 1 else ''})", theme.WARNING
-        else:
-            label, color = "Tokens", theme.PRIMARY
-        self.tabs.setTabText(self.TOKENS_TAB, label)
-        self.tabs.tabBar().setTabTextColor(self.TOKENS_TAB, QColor(color))
-        # style.qss colours tabs, which wins over setTabTextColor: a property picks the red/amber rule
-        theme.set_state(self.tabs.tabBar(), "error" if lex.errors or n_err else "warn" if n_warn else "")
+        n = len(lex.errors)
+        self.errors_status.setText(f"{n} lexical error{'s' if n != 1 else ''}: click one to jump to it"
+                                   if n else "No lexical errors")
+        theme.set_state(self.errors_status, "error" if n else "ok")
+        mark_tab(self.tabs, self.ERRORS_TAB, "Errors", n, "error" if n else "")
+        self.header.set_status(f"{len(lex.tokens)} tokens, {n} lexical error{'s' if n != 1 else ''}",
+                               "error" if n else "ok")
 
         self.dfa.set_usage(wb.dfa_usage(lex))
         self.path_label.setText(PATH_HINT)
@@ -249,7 +223,7 @@ class LexicalPanel(QWidget):
             self.dfa.set_path(trace.states)
             text = wb.dfa_path_text(trace)
         self.path_label.setText(text)
-        self.token_path_label.setText(text + ("   (DFA Diagram tab)" if trace is not None else ""))
+        self.token_path_label.setText(text + ("   (see the DFA Diagram tab)" if trace is not None else ""))
 
     def _token_picked(self, current, _previous=None) -> None:
         if self.lex is None or not current.isValid():
@@ -288,6 +262,8 @@ class LexicalPanel(QWidget):
         self.show_trace(trace, str(d))
 
     def _jump(self, index) -> None:
+        if not index.isValid() or index.row() >= len(self.diagnostics):
+            return
         d = self.diagnostics[index.row()]
         if d.line:
             self.jump_requested.emit(d.line, d.column or 1)

@@ -155,6 +155,8 @@ def test_typing_invalid_text_shows_lexical_error(win):
     assert len(errs) == 1 and errs[0].phase == "LEXICAL" and (errs[0].line, errs[0].column) == (1, 7)
     assert win.lexical.errors_view.model().rowCount() == 1
     assert "1 lexical error" in win.lexical.errors_status.text()
+    assert win.lexical.tab_titles()[win.lexical.ERRORS_TAB] == "Errors (1)"
+    assert win.lexical.header.status.text() == "2 tokens, 1 lexical error"
     assert win.lexical.dfa.node_color("SERR") == "error"
 
 
@@ -169,7 +171,7 @@ def test_ll1_accepts_basic_example(win):
     assert win.syntax.stack.currentIndex() == 2
     assert win.syntax.status_label.text().startswith("ACCEPTED")
     assert win.syntax.tab_titles() == ["Grammar", "FIRST / FOLLOW", "LL(1) Parsing Table",
-                                       "Stack Trace", "Parse Tree", "AST", "Symbol Table", "Conflicts (0)"]
+                                       "Stack Trace", "Parse Tree", "Conflicts (0)"]   # AST: phase 3
     assert win.syntax.trace_view.model().rows[-1][3] == "Accept"
     assert win.syntax.tree.topLevelItemCount() == 1
 
@@ -187,7 +189,7 @@ def test_lexical_errors_block_parsing(win):
     win.load_file(EXAMPLES / "invalid" / "lexical_errors.nx")
     select_parser(win, "LL(1)")
     assert win.syntax.stack.currentIndex() == 1
-    assert win.syntax.lexerr_title.text().startswith("Fix the lexical errors first")
+    assert win.syntax.status_label.text() == "Not run: fix the 4 lexical error(s) first (phase 1)"
     assert win.syntax.lexerr_view.model().rowCount() == len(win.lexical.lex.errors) > 0
     assert win.last_result.parse is None
 
@@ -207,7 +209,8 @@ def test_lr_tabs(win, method):
     titles = win.syntax.tab_titles()
     assert titles[0] == "Grammar" and "LR States" in titles and "ACTION / GOTO Table" in titles
     assert "Stack Trace" in titles and "Parse Tree" in titles
-    assert ("FIRST / FOLLOW" in titles) == (method == "SLR(1)")
+    assert titles == ["Grammar", "FIRST / FOLLOW", "ACTION / GOTO Table", "LR States", "Stack Trace",
+                      "Parse Tree", f"Conflicts ({len(wb.lr_tables()[method].conflicts)})"]
     n = len(wb.lr_tables()[method].states)
     assert win.syntax.states_view.state_list.count() == n
     assert win.syntax.table_view.model().rowCount() == n
@@ -287,7 +290,7 @@ def test_dfa_token_click_highlights_path(win):
     row = next(i for i, t in enumerate(win.lexical.lex.tokens) if t.lexeme == "age")
     view.setCurrentIndex(view.model().index(row, 0))
     assert win.lexical.dfa.path == ["S0", "SID", "SID", "SID"]
-    assert win.lexical.path_label.text() == "age: S0 -> SID x3 -> accept ID"
+    assert win.lexical.path_label.full_text == "age: S0 -> SID x3 -> accept ID"
     assert win.lexical.dfa.node_color("SID") == "path"
     assert win.lexical.dfa.node_color("SCHAR") == "idle"
 
@@ -369,31 +372,50 @@ def test_click_in_stream_shows_dfa_path(win):
     cur.setPosition(block.position() + span.start + 2)
     lex.stream_view.setTextCursor(cur)
     assert lex.dfa.path == ["S0", "SID", "SID", "SID"]
-    assert lex.path_label.text() == "age: S0 -> SID x3 -> accept ID"
+    assert lex.path_label.full_text == "age: S0 -> SID x3 -> accept ID"
 
 
-def test_ast_tab_only_after_an_accepted_parse(win):
+def test_ast_is_on_the_phase_3_page_after_an_accepted_parse(win):
     select_parser(win, "LALR(1)")
     win.load_file(EXAMPLES / "03_array_function.nx")
-    syn = win.syntax
-    titles = syn.tab_titles()
-    assert titles.index("AST") == titles.index("Parse Tree") + 1
-    top = syn.ast_tree.topLevelItem(0)
+    sem = win.semantic
+    assert win.phase_pages[3] is sem and sem.stack.currentIndex() == 1
+    assert sem.tab_titles()[:3] == ["AST", "Symbol Table", "Semantic Errors (0)"]
+    assert "AST" not in win.syntax.tab_titles() and "Symbol Table" not in win.syntax.tab_titles()
+    top = sem.ast_tree.topLevelItem(0)
     assert top.text(0) == "Program" and top.child(0).text(0) == "items[0]: FunctionDecl NUM SUM_TWO"
     assert top.child(0).text(1) == "3:1"
-    win.editor.setPlainText("BEGIN\nNUM x := 5 - 3/\nFINISH")
+    win.editor.setPlainText("BEGIN\nNUM x := 5 - 3/\nFINISH")      # rejected: the page says why
     win.refresh()
-    assert "AST" not in syn.tab_titles()
+    assert sem.stack.currentIndex() == 0 and sem.ast_tree.topLevelItemCount() == 0
+    assert "rejected" in sem.reason.text() and "phase 2" in sem.reason.text()
+    assert sem.header.status.text() == "Not run: the parser rejected the program"
+
+
+def test_phase_3_without_a_parser_says_choose_one(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    sem = win.semantic
+    assert sem.stack.currentIndex() == 0 and sem.reason.text().startswith("Choose a parser above")
+    assert sem.header.status.text() == "No parser chosen"
+
+
+def test_phase_3_coming_soon_tabs_are_disabled(win):
+    from nexa.ui.phases import COMING_SOON
+    sem = win.semantic
+    titles = sem.tab_titles()
+    assert titles[3:] == [f"Annotated Parse Tree ({COMING_SOON})", f"Three-Address Code ({COMING_SOON})"]
+    assert [sem.tabs.isTabEnabled(i) for i in range(5)] == [True, True, True, False, False]
 
 
 def test_symbol_table_tab_scopes_rows_and_highlights(win):
     select_parser(win, "CLR(1)")
     win.load_file(EXAMPLES / "03_array_function.nx")
-    syn = win.syntax
-    assert syn.status_label.text() == "ACCEPTED - 0 semantic errors   (CLR(1))"
-    titles = syn.tab_titles()
+    sem = win.semantic
+    assert win.syntax.status_label.text() == "ACCEPTED   (CLR(1))"
+    assert sem.header.status.text() == "0 semantic errors, 0 warnings   (CLR(1))"
+    titles = sem.tab_titles()
     assert titles.index("Symbol Table") == titles.index("AST") + 1
-    view = syn.symbol_view
+    view = sem.symbol_view
     assert view.scope_names == ["global  (4)", "function SUM_TWO  (2)", "function DISPLAY_MESSAGE  (0)"]
     model = view.table.model()
     assert [model.headerData(c, Qt.Horizontal) for c in range(model.columnCount())] == [
@@ -403,32 +425,36 @@ def test_symbol_table_tab_scopes_rows_and_highlights(win):
     assert [view.table.model().index(r, 0).data() for r in range(view.table.model().rowCount())] == ["first", "second"]
     view.select_scope("global")
     row = [s.name for s in view.shown].index("scores")
+    win.set_code_visible(False)                         # a click shows the hidden code
     view.table.setCurrentIndex(view.table.model().index(row, 0))
     marks = win.editor.highlighted_spans()
     assert marks[0] == (13, 11, "scores") and len(marks) == 7 and {m[2] for m in marks} == {"scores"}
-    assert win.editor.textCursor().blockNumber() + 1 == 13      # jumped to the declaration
+    assert win.editor.textCursor().blockNumber() + 1 == 13 and win.code_visible   # jumped to the declaration
 
 
 def test_semantic_errors_in_status_and_error_list(win):
     select_parser(win, "LL(1)")
     win.editor.setPlainText("BEGIN\nSHOW(ghost)/\nNUM u/\nSHOW(u)/\nEXIT/\nFINISH")
     win.refresh()
-    syn, lex = win.syntax, win.lexical
-    assert syn.status_label.text() == "SEMANTIC ERRORS: 2   (LL(1))"
-    assert "Symbol Table" in syn.tab_titles()
-    model = lex.errors_view.model()
+    sem, lex = win.semantic, win.lexical
+    assert win.syntax.status_label.text() == "ACCEPTED   (LL(1))"
+    assert sem.header.status.text() == "2 semantic errors, 1 warning   (LL(1))"
+    assert sem.tab_titles()[sem.ERRORS_TAB] == "Semantic Errors (3)"
+    assert sem.tabs.tabBar().tabData(sem.ERRORS_TAB) == "error"
+    model = sem.errors_view.model()
     rows = [[model.index(r, c).data() for c in range(4)] for r in range(model.rowCount())]
     assert rows == [
         ["SEMANTIC", "2", "6", "undeclared identifier 'ghost': it is not declared in this scope or in any enclosing scope"],
         ["SEMANTIC", "4", "6", "Warning: 'u' is read before any value is assigned to it (declared at line 3 without a value)"],
         ["SEMANTIC", "5", "1", "EXIT is only allowed inside a REPEAT or COUNT loop"],
     ]
-    assert lex.errors_status.text() == "No lexical errors · 2 semantic error(s) · 1 semantic warning(s)"
-    lex._jump(model.index(2, 0))
+    assert lex.errors_status.text() == "No lexical errors"           # phase 1 lists lexical errors only
+    sem.errors_view.clicked.emit(model.index(2, 0))
     assert win.editor.textCursor().blockNumber() + 1 == 5
     win.editor.setPlainText("BEGIN\nNUM x := 1/\nCHECK (TRUE) { NUM x := 2/ }\nFINISH")
     win.refresh()
-    assert syn.status_label.text() == "ACCEPTED - 0 semantic errors, 1 warning(s)   (LL(1))"
+    assert sem.header.status.text() == "0 semantic errors, 1 warning   (LL(1))"
+    assert sem.tabs.tabBar().tabData(sem.ERRORS_TAB) == "warn"
 
 
 # ------------------------------------------------------------------ DFA simulation (its own page)
@@ -693,7 +719,7 @@ def test_error_click_shows_the_hidden_code_and_jumps(win):
     win.set_code_visible(False)
     lex = win.lexical
     first = lex.diagnostics[0]
-    lex.errors_view.doubleClicked.emit(lex.errors_view.model().index(0, 0))
+    lex.errors_view.clicked.emit(lex.errors_view.model().index(0, 0))
     cur = win.editor.textCursor()
     assert win.code_visible and (cur.blockNumber() + 1, cur.positionInBlock() + 1) == (first.line, first.column)
 
@@ -738,12 +764,16 @@ def test_tables_use_at_least_10pt_and_titles_12pt_bold(win):
     assert win.simulator.what.font().pointSize() >= 11
 
 
-def test_tokens_tab_title_shows_the_error_count_in_red(win):
+def test_errors_tab_title_shows_the_error_count_with_a_red_dot(win):
     win.load_file(EXAMPLES / "invalid" / "lexical_errors.nx")
-    bar = win.lexical.tabs.tabBar()
-    assert win.lexical.tab_titles()[0] == "Tokens  (4 errors)" and bar.property("state") == "error"
+    lex = win.lexical
+    assert lex.tab_titles()[lex.ERRORS_TAB] == "Errors (4)"
+    assert lex.tabs.tabBar().tabData(lex.ERRORS_TAB) == "error" and not lex.tabs.tabIcon(lex.ERRORS_TAB).isNull()
     win.load_file(EXAMPLES / "01_basic.nx")
-    assert win.lexical.tab_titles()[0] == "Tokens" and bar.property("state") == ""
+    assert lex.tab_titles()[lex.ERRORS_TAB] == "Errors (0)" and lex.tabs.tabIcon(lex.ERRORS_TAB).isNull()
+    select_parser(win, "LR(0)")
+    i = win.syntax.tab_titles().index("Conflicts (188)")
+    assert win.syntax.tabs.tabBar().tabData(i) == "error"
 
 
 def test_every_short_button_has_a_tooltip(win):
