@@ -891,3 +891,36 @@ def test_sidebar_phase_badges_follow_the_results(win):
     assert win.sidebar.buttons["phase1"].badge == "✗ 4"
     win.load_file(EXAMPLES / "01_basic.nx")
     assert win.sidebar.buttons["phase1"].badge == "✓" and win.sidebar.buttons["phase2"].badge == "–"
+
+
+# ------------------------------------------------------------------ tool pages
+def test_tool_pages_are_reached_from_their_phase_and_return_to_it(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    select_parser(win, "LL(1)")
+    win.show_phase(1)
+    win.lexical.sim_button.click()                       # Phase 1: Open DFA Simulator ▶
+    assert win.current_page == "simulator" and win.sidebar.current == "simulator"
+    assert win.simulator.source == win.editor.toPlainText()
+    win.simulator.back_btn.click()
+    assert win.page_key == "phase1"
+    win.show_phase(2)
+    win.syntax.lab_button.click()                        # Phase 2: Open Grammar Lab ▶
+    assert win.current_page == "lab" and win.sidebar.current == "lab"
+    win.sidebar.buttons["simulator"].click()             # sidebar, from another tool page
+    win.simulator.back_btn.click()
+    assert win.page_key == "phase2"                      # back to the phase shown last
+
+
+def test_token_pairs_use_one_textbook_form_everywhere(win):
+    from nexa.tokens import token_pair
+    win.editor.setPlainText("BEGIN\nNUM age := 5/\nFINISH")
+    win.refresh()
+    toks = win.lexical.lex.tokens
+    pairs = [token_pair(t) for t in toks]
+    assert pairs == ["<BEGIN>", "<NUM>", "<ID, age>", "<ASSIGN>", "<INT_LIT, 5>", "<TERMINATOR>", "<FINISH>", "<EOF>"]
+    win.lexical.set_token_view("Stream view")
+    stream = win.lexical.stream_view.toPlainText()
+    assert "<FINISH>" in stream and "<FINISH," not in stream and "<ID, age>" in stream
+    win.open_simulator(3)
+    win.simulator.end()                                  # run the line to its end: FINISH is found
+    assert "<FINISH>" in win.simulator.tokens_found and not any("<FINISH," in p for p in win.simulator.tokens_found)
