@@ -20,7 +20,7 @@ from nexa import workbench as wb  # noqa: E402
 from nexa.ui import theme  # noqa: E402
 from nexa.lexer import TRANSITIONS, tokenize  # noqa: E402
 from nexa.ui.dfa_view import StateNode  # noqa: E402
-from nexa.ui.main_window import DEFAULT_SOURCE, MainWindow, example_files  # noqa: E402
+from nexa.ui.main_window import DEFAULT_SOURCE, EDITOR_DEFAULT_WIDTH, MainWindow, example_files  # noqa: E402
 from nexa.ui.syntax_panel import PREFER_SHIFT_BANNER  # noqa: E402
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -53,10 +53,13 @@ def reset_window(w: MainWindow) -> MainWindow:
     w.lexical.set_token_view("Table view")
     w.lexical.show_tab(w.lexical.TOKENS_TAB)
     w.sidebar.set_collapsed(False)
+    w.set_code_visible(True)
+    w.show_phase(1)
     w.simulator.pause()
     w.simulator.set_mode("Line by line")
     w.simulator.show_side_panel(True)
-    w._column_sizes = {False: None, True: None}       # forget dragged column sizes
+    total = sum(w.splitter.sizes())
+    w.splitter.setSizes([EDITOR_DEFAULT_WIDTH, max(200, total - EDITOR_DEFAULT_WIDTH)])
     w.current_file = None
     w.editor.setPlainText(DEFAULT_SOURCE)
     w.editor.document().setModified(False)            # or load_file() would ask "Discard changes?"
@@ -86,6 +89,8 @@ def window_state(w: MainWindow) -> dict:
         "debounce": w._debounce.isActive(),
         "lexical_tab": w.lexical.tabs.currentIndex(), "lexical_titles": w.lexical.tab_titles(),
         "sim": (w.simulator.mode, w.simulator.timer.isActive(), w.simulator.side.isHidden()),
+        "phase": (w.current_phase, w.phase_stack.currentIndex(), w.code_visible, w.parser_row.isHidden()),
+        "badges": [w.phase_bar.badge(n) for n in range(1, 7)], "sidebar": (w.sidebar.collapsed, w.sidebar.current),
     }
 
 
@@ -102,6 +107,9 @@ def test_reset_window_matches_fresh_window(shared_window):
     w.simulator.set_mode("Overall")
     w.simulator.next()
     w.simulator.steps_btn.click()
+    w.show_phase(3)
+    w.set_code_visible(False)
+    w.sidebar.set_collapsed(True)
     w.show_compiler()
     w.editor.setPlainText("BEGIN #")
     reset_window(w)
@@ -120,7 +128,7 @@ def select_parser(win, method):
 def test_window_builds_with_placeholder(win):
     assert win.syntax.method is None
     assert win.syntax.stack.currentIndex() == 0
-    assert win.syntax.placeholder.text().startswith("Select a parser to see its analysis")
+    assert win.syntax.placeholder.text().startswith("Choose a parser above")
     assert win.syntax.tabs.count() == 0      # no parser tabs before a parser is chosen
     assert win.lexical.tokens_view.model().rowCount() > 0   # tokens are live from the start
 
@@ -640,25 +648,71 @@ def test_token_click_shows_its_path_in_the_diagram_tab(win):
 
 
 # ------------------------------------------------------------------ layout
-def test_syntax_column_is_narrow_until_a_parser_is_chosen(win):
-    from PySide6.QtWidgets import QBoxLayout
-    from nexa.ui.main_window import EDITOR_MIN_WIDTH, SYNTAX_COMPACT_MAX
-    win.show_compiler()
+def test_phase_bar_opens_each_phase_beside_the_same_editor(win):
+    from nexa.ui.phases import PHASES
+    win.load_file(EXAMPLES / "01_basic.nx")
+    editor, text = win.editor, win.editor.toPlainText()
+    for ph in PHASES:
+        win.phase_bar.steps[ph.number].click()
+        assert win.current_page == "compiler" and win.current_phase == ph.number
+        assert win.phase_stack.currentWidget() is win.phase_pages[ph.number]
+        assert win.phase_bar.steps[ph.number].isChecked() and win.sidebar.current == ph.key
+        assert win.parser_row.isVisibleTo(win) == (ph.number in (2, 3))       # one parser for 2 and 3
+        assert win.editor is editor and editor.isVisibleTo(win) and editor.toPlainText() == text
+        assert win.splitter.widget(0) is win.code_panel and editor.parent() is win.code_panel
+    assert len(win.findChildren(type(editor))) == 1                           # never a second editor
+
+
+def test_dashboard_open_compiler_starts_at_phase_1(win):
+    win.show_phase(2)
+    win.show_dashboard()
+    win.dashboard.compiler_card.clicked.emit()
+    assert win.current_page == "compiler" and win.current_phase == 1
+
+
+def test_hide_code_and_ctrl_e_keep_text_and_width(win):
+    win.load_file(EXAMPLES / "01_basic.nx")
+    win.show_phase(1)
+    at_laptop_size(win)
+    assert win.code_action.shortcut().toString() == "Ctrl+E" and win.code_action in win.actions()
+    total = sum(win.splitter.sizes())
+    win.splitter.setSizes([500, total - 500])                                 # the user drags the divider
+    win.code_button.click()
+    assert not win.code_visible and win.code_panel.isHidden() and win.code_button.text() == "Show code"
+    win.show_phase(2)
+    assert win.code_panel.isHidden()                                          # hidden on every phase page
+    win.code_action.trigger()                                                 # what Ctrl+E does
     QApplication.processEvents()
-    assert win.syntax.compact and win.syntax.header.direction() == QBoxLayout.TopToBottom
-    assert win.syntax.maximumWidth() == SYNTAX_COMPACT_MAX and win.splitter.sizes()[2] <= SYNTAX_COMPACT_MAX
-    assert win.splitter.widget(0).minimumWidth() == EDITOR_MIN_WIDTH
+    assert win.code_visible and win.splitter.sizes()[0] == 500
+    assert win.editor.toPlainText() == (EXAMPLES / "01_basic.nx").read_text(encoding="utf-8")
+
+
+def test_error_click_shows_the_hidden_code_and_jumps(win):
+    win.load_file(EXAMPLES / "invalid" / "lexical_errors.nx")
+    win.show_phase(1)
+    win.set_code_visible(False)
+    lex = win.lexical
+    first = lex.diagnostics[0]
+    lex.errors_view.doubleClicked.emit(lex.errors_view.model().index(0, 0))
+    cur = win.editor.textCursor()
+    assert win.code_visible and (cur.blockNumber() + 1, cur.positionInBlock() + 1) == (first.line, first.column)
+
+
+def test_phase_badges_match_the_results(win):
+    win.load_file(EXAMPLES / "invalid" / "lexical_errors.nx")
+    assert win.phase_bar.badge(1) == "✗ 4" and win.phase_bar.badge(2) == "–"
+    assert [win.phase_bar.badge(n) for n in (4, 5, 6)] == ["soon"] * 3
+    select_parser(win, "LALR(1)")
+    win.load_file(EXAMPLES / "invalid" / "missing_terminator.nx")
+    assert win.phase_bar.badge(1) == "✓" and win.phase_bar.badge(2) == "✗ 1" and win.phase_bar.badge(3) == "–"
     select_parser(win, "LL(1)")
-    assert not win.syntax.compact and win.syntax.header.direction() == QBoxLayout.LeftToRight
-    assert win.syntax.maximumWidth() > 10000
-    sizes = win.splitter.sizes()
-    win.splitter.setSizes([sizes[0] + 40, sizes[1] - 40, sizes[2]])
-    win._remember_columns()                                  # what a drag does
-    dragged = win.splitter.sizes()
-    select_parser(win, "-- Select a parser --")
-    assert win.splitter.sizes()[2] <= SYNTAX_COMPACT_MAX
-    select_parser(win, "SLR(1)")
-    assert win.splitter.sizes() == dragged                   # remembered per layout
+    win.load_file(EXAMPLES / "invalid" / "semantic_errors.nx")
+    assert win.phase_bar.badge(2) == "✓" and win.phase_bar.badge(3) == "✗ 13"
+    assert win.sidebar.buttons["phase3"].badge == "✗ 13"
+    win.show_phase(2)                                                       # live on every page
+    win.editor.setPlainText("BEGIN\nNUM x := 1/\nFINISH\n")
+    win.refresh()
+    assert win.phase_bar.badge(3) == "✓"
 
 
 def test_long_file_path_does_not_widen_the_editor_column(win):
@@ -707,7 +761,6 @@ def test_every_short_button_has_a_tooltip(win):
 
 # ------------------------------------------------------------------ 1366 x 768 (the target laptop screen)
 def at_laptop_size(win, sidebar_collapsed=False):
-    # Part 1 of the phase layout: the old three columns only fit beside a collapsed sidebar
     win.sidebar.set_collapsed(sidebar_collapsed)
     QApplication.processEvents()          # let the layout take the new sidebar width before resizing
     win.show()
@@ -745,7 +798,7 @@ def test_1366x768_dfa_diagram_tab_is_at_least_400px_tall(win):
 
 def test_1366x768_simulator_diagram_and_steps_have_room(win):
     win.load_file(EXAMPLES / "02_condition.nx")
-    at_laptop_size(win, sidebar_collapsed=True)
+    at_laptop_size(win)
     win.open_simulator(3)
     QApplication.processEvents()
     sim = win.simulator
@@ -753,17 +806,18 @@ def test_1366x768_simulator_diagram_and_steps_have_room(win):
     assert sim.table.viewport().height() >= 8 * sim.table.verticalHeader().defaultSectionSize()
 
 
-def test_1366x768_columns_without_and_with_a_parser(win):
-    from nexa.ui.main_window import EDITOR_MIN_WIDTH, SYNTAX_COMPACT_MAX
+def test_1366x768_editor_and_phase_page_share_the_width(win):
+    from nexa.ui.main_window import EDITOR_MIN_WIDTH
     win.load_file(EXAMPLES / "02_condition.nx")
     win.show_compiler()
-    at_laptop_size(win, sidebar_collapsed=True)
-    editor, lexical, syntax = win.splitter.sizes()
-    assert syntax <= SYNTAX_COMPACT_MAX and editor >= EDITOR_MIN_WIDTH and lexical > syntax
-    select_parser(win, "LL(1)")
-    QApplication.processEvents()
-    editor, lexical, syntax = win.splitter.sizes()
-    assert syntax > SYNTAX_COMPACT_MAX and editor >= EDITOR_MIN_WIDTH
+    at_laptop_size(win)
+    for n in (1, 2, 3):
+        win.show_phase(n)
+        if n == 2:
+            select_parser(win, "LL(1)")
+        QApplication.processEvents()
+        editor, page = win.splitter.sizes()
+        assert editor >= EDITOR_MIN_WIDTH and page > editor, n
 
 
 # ------------------------------------------------------------------ navigation (sidebar)

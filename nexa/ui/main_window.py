@@ -23,22 +23,23 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QHBoxLayout
 from .. import workbench as wb
 from ..grammar.nexa_grammar import GRAMMAR_VERSION
 from ..lexer import tokenize
-from .dashboard import DashboardPage, make_top_bar
+from .dashboard import DashboardPage
 from .grammar_lab_page import GrammarLabPage
 from .guide_page import GuidePage
 from .dfa_sim_page import DfaSimulatorPage
 from .lexical_panel import LexicalPanel
-from .nav import Sidebar
+from . import theme
+from .nav import PhaseBar, Sidebar
+from .phase_pages import ComingSoonPage
+from .phases import PHASES
 from .syntax_panel import SyntaxPanel
 from .widgets import CodeEditor, ElidedLabel
 
 EXAMPLES_DIR = Path(__file__).resolve().parents[2] / "examples"
 DEBOUNCE_MS = 300
 OWN_CODE = "(your own code)"
-SYNTAX_COMPACT_WIDTH = 260      # Syntax Analysis column while no parser is selected
-SYNTAX_COMPACT_MAX = 340
-EDITOR_MIN_WIDTH = 360
-QWIDGETSIZE_MAX = 16777215
+EDITOR_MIN_WIDTH = 300
+EDITOR_DEFAULT_WIDTH = 420
 
 DEFAULT_SOURCE = """// Write your own Nexa program, or pick a sample program above.
 // Tokens, lexical errors and the DFA update while you type.
@@ -115,7 +116,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         self._sync_sidebar()
         self.dashboard.open_guide.connect(self.show_guide)
-        self.dashboard.open_compiler.connect(self.show_compiler)
+        self.dashboard.open_compiler.connect(lambda: self.show_phase(1))
         self.dashboard.open_lab.connect(self.show_lab)
         self.lab.home_requested.connect(self.show_dashboard)
         self.guide.home_requested.connect(self.show_dashboard)
@@ -127,6 +128,8 @@ class MainWindow(QMainWindow):
         self._debounce.timeout.connect(self.refresh)
         self.editor.textChanged.connect(self._debounce.start)
 
+        self.parser_row.setVisible(False)          # phase 1 first: the parser selector is for phases 2-3
+        self.phase_bar.set_current(1)
         self.editor.setPlainText(DEFAULT_SOURCE)
         self._update_title()
         self.refresh()
@@ -153,13 +156,20 @@ class MainWindow(QMainWindow):
         self._sync_sidebar()
 
     def show_phase(self, number: int) -> None:
-        self.show_compiler()
+        """The compiler page with phase `number` beside the shared editor."""
+        self.current_phase = number
+        self.phase_stack.setCurrentWidget(self.phase_pages[number])
+        self.phase_bar.set_current(number)
+        self.parser_row.setVisible(number in (2, 3))
+        if self.pages.currentWidget() is not self.compiler_page:
+            self.pages.setCurrentWidget(self.compiler_page)
+        self._sync_sidebar()
 
     @property
     def page_key(self) -> str:
         """The sidebar key of the page on screen."""
         page = self.current_page
-        return {"compiler": "phase1"}.get(page, page)
+        return f"phase{self.current_phase}" if page == "compiler" else page
 
     def _sync_sidebar(self) -> None:
         self.sidebar.set_current(self.page_key)
@@ -171,7 +181,8 @@ class MainWindow(QMainWindow):
         self.pages.setCurrentWidget(self.guide)
 
     def show_compiler(self) -> None:
-        self.pages.setCurrentWidget(self.compiler_page)
+        """The compiler page on the phase shown last (phase 1 at first)."""
+        self.show_phase(self.current_phase)
         self.editor.setFocus()
 
     def open_simulator(self, line: int = 0) -> None:
@@ -199,19 +210,27 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ layout
     def _build_compiler_page(self) -> None:
-        self._build_toolbar()
+        """Phase bar, one options row, then [shared editor | the page of the current phase]."""
         self._build_body()
+        self.phase_bar = PhaseBar()
+        self.phase_bar.phase_clicked.connect(self.show_phase)
+        self._build_toolbar()
         self.compiler_page = QWidget()
         lay = QVBoxLayout(self.compiler_page)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
+        lay.addWidget(self.phase_bar)
         lay.addWidget(self.compiler_bar)
         lay.addWidget(self.splitter, 1)
 
     def _build_toolbar(self) -> None:
-        bar, tb, home = make_top_bar("Compiler", self.show_dashboard)
-        tb.removeWidget(home)            # Home, Grammar Lab and the DFA Simulator are in the sidebar
-        home.deleteLater()
+        """Example, Open, Save, the parser (phases 2 and 3 share it) and Hide / Show code."""
+        bar = QWidget()
+        bar.setObjectName("optionsBar")
+        bar.setAttribute(Qt.WA_StyledBackground, True)
+        tb = QHBoxLayout(bar)
+        tb.setContentsMargins(12, 6, 12, 6)
+        tb.setSpacing(8)
         self.compiler_bar = bar
         sample_label = QLabel("Example:")
         sample_label.setToolTip("Load one of the sample programs (examples/*.nx)")
@@ -238,43 +257,92 @@ class MainWindow(QMainWindow):
             btn.setToolTip(f"{text.rstrip('…')} ({act.shortcut().toString()})")
             btn.clicked.connect(act.trigger)
             tb.addWidget(btn)
+        # the selector is the syntax panel's, placed here: phases 2 and 3 share one parser
+        self.parser_row = QWidget()
+        pr = QHBoxLayout(self.parser_row)
+        pr.setContentsMargins(16, 0, 0, 0)
+        pr.setSpacing(8)
+        parser_label = QLabel("Parser:")
+        parser_label.setFont(theme.ui_font(10, bold=True))
+        pr.addWidget(parser_label)
+        self.syntax.parser_box.setMinimumWidth(180)
+        self.syntax.parser_box.setToolTip("The parser used by Syntax Analysis and by Semantic Analysis")
+        pr.addWidget(self.syntax.parser_box)
+        tb.addWidget(self.parser_row)
         tb.addStretch(1)
+        self.code_action = QAction("Hide code", self)
+        self.code_action.setShortcut(QKeySequence("Ctrl+E"))
+        self.code_action.triggered.connect(lambda: self.set_code_visible(not self.code_visible))
+        self.addAction(self.code_action)
+        self.code_button = QPushButton("Hide code")
+        self.code_button.setToolTip("Hide or show the source code panel (Ctrl+E)")
+        self.code_button.clicked.connect(self.code_action.trigger)
+        tb.addWidget(self.code_button)
 
     def _build_body(self) -> None:
-        self.editor = CodeEditor()
+        self.editor = CodeEditor()            # the ONE editor: every phase page shows this widget
         self.file_label = ElidedLabel()
-        left = QWidget()
+        self.code_panel = left = QWidget()
         lv = QVBoxLayout(left)
-        lv.setContentsMargins(4, 4, 4, 4)
+        lv.setContentsMargins(8, 8, 4, 8)
         title = QLabel("Source code")
-        f = title.font()
-        f.setPointSize(f.pointSize() + 3)
-        f.setBold(True)
-        title.setFont(f)
+        title.setFont(theme.ui_font(12, bold=True))
         lv.addWidget(title)
         lv.addWidget(self.file_label)
         lv.addWidget(self.editor, 1)
         left.setMinimumWidth(EDITOR_MIN_WIDTH)
 
         self.lexical = LexicalPanel()
-        self.lexical.jump_requested.connect(self.editor.go_to)
+        self.lexical.jump_requested.connect(self.go_to_source)
         self.lexical.open_simulator.connect(self.open_simulator)
         self.syntax = SyntaxPanel()
-        self.syntax.jump_requested.connect(self.editor.go_to)
+        self.syntax.jump_requested.connect(self.go_to_source)
         self.syntax.symbol_picked.connect(self._symbol_picked)
         self.syntax.method_changed.connect(self._method_changed)
         self.syntax.options_changed.connect(self.refresh)
+        self.phase_pages: dict[int, QWidget] = {1: self.lexical, 2: self.syntax}
+        for ph in PHASES[2:]:
+            self.phase_pages[ph.number] = ComingSoonPage(ph)
+        self.phase_stack = PageStack()
+        for n in sorted(self.phase_pages):
+            self.phase_stack.addWidget(self.phase_pages[n])
+        self.current_phase = 1
 
         self.splitter = QSplitter(Qt.Horizontal)
         self.splitter.addWidget(left)
-        self.splitter.addWidget(self.lexical)
-        self.splitter.addWidget(self.syntax)
+        self.splitter.addWidget(self.phase_stack)
         self.splitter.setChildrenCollapsible(False)
-        # sizes the user dragged to, per layout: key = a parser is selected
-        self._column_sizes: dict[bool, list[int] | None] = {False: None, True: None}
-        self._full_layout: bool | None = None
-        self.splitter.splitterMoved.connect(self._remember_columns)
-        self.apply_column_layout()
+        self.splitter.setStretchFactor(0, 0)
+        self.splitter.setStretchFactor(1, 1)
+        self.splitter.setSizes([EDITOR_DEFAULT_WIDTH, 900])
+        self.code_visible = True
+        self._code_width = EDITOR_DEFAULT_WIDTH
+
+    # ------------------------------------------------------------- code panel
+    def set_code_visible(self, on: bool) -> None:
+        """Hide code / Show code (Ctrl+E): the editor keeps its text and its width."""
+        if on == self.code_visible:
+            return
+        if not on:
+            self._code_width = self.splitter.sizes()[0]
+        self.code_visible = on
+        self.code_panel.setVisible(on)
+        if on:
+            self._restore_code_width()
+            QTimer.singleShot(0, self._restore_code_width)     # again once the splitter has shown it
+        text = "Hide code" if on else "Show code"
+        self.code_button.setText(text)
+        self.code_action.setText(text)
+
+    def _restore_code_width(self) -> None:
+        if self.code_visible:
+            total = sum(self.splitter.sizes())
+            self.splitter.setSizes([self._code_width, max(200, total - self._code_width)])
+
+    def go_to_source(self, line: int, col: int = 1) -> None:
+        """Every error and node click lands here: show the code if hidden, then jump to it."""
+        self.set_code_visible(True)
+        self.editor.go_to(line, col)
 
     # ------------------------------------------------------------- analysis
     def refresh(self) -> None:
@@ -299,45 +367,16 @@ class MainWindow(QMainWindow):
         self.editor.highlight_lines(lines, [d.line for d in semantic if d.is_warning and d.line])
         self.phase_status = wb.phase_status(result)
         self.sidebar.set_phase_badges(self.phase_status)
+        self.phase_bar.set_status(self.phase_status)
 
     def _symbol_picked(self, spans: list) -> None:
         """Symbol Table row clicked: mark its declaration and every use, and show the declaration."""
         self.editor.highlight_spans(spans)
         if spans:
             line, col, _ = spans[0]
-            self.editor.go_to(line, col)
-
-    # ------------------------------------------------------------- columns
-    def _remember_columns(self, *_args) -> None:
-        if self._full_layout is not None:
-            self._column_sizes[self._full_layout] = self.splitter.sizes()
-
-    def default_column_sizes(self, full: bool, total: int) -> list[int]:
-        if not full:
-            rest = total - SYNTAX_COMPACT_WIDTH
-            editor = max(EDITOR_MIN_WIDTH, int(rest * 0.42))
-            return [editor, rest - editor, SYNTAX_COMPACT_WIDTH]
-        editor = max(EDITOR_MIN_WIDTH, int(total * 0.30))
-        lexical = int(total * 0.32)
-        return [editor, lexical, total - editor - lexical]
-
-    def apply_column_layout(self) -> None:
-        """No parser: the syntax column is narrow (selector + hint); with a parser: normal width.
-        Each layout remembers the sizes the user dragged it to."""
-        full = self.syntax.method is not None
-        if full == self._full_layout:
-            return
-        self._full_layout = full
-        self.syntax.setMaximumWidth(QWIDGETSIZE_MAX if full else SYNTAX_COMPACT_MAX)
-        self.splitter.setStretchFactor(0, 1)
-        self.splitter.setStretchFactor(1, 1)
-        self.splitter.setStretchFactor(2, 1 if full else 0)
-        total = sum(self.splitter.sizes()) or self.width()
-        sizes = self._column_sizes[full] or self.default_column_sizes(full, total)
-        self.splitter.setSizes(sizes)
+            self.go_to_source(line, col)
 
     def _method_changed(self, _method: str) -> None:
-        self.apply_column_layout()
         QApplication.setOverrideCursor(Qt.WaitCursor)   # first LR selection builds the tables
         try:
             self.refresh()

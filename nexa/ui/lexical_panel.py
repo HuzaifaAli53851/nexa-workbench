@@ -61,8 +61,7 @@ class LexicalPanel(QWidget):
         self.view_buttons = QButtonGroup(self)
         tok_bar = QHBoxLayout()
         tok_bar.setSpacing(8)
-        tok_bar.addWidget(self.tokens_caption)
-        tok_bar.addStretch(1)
+        tok_bar.addWidget(self.tokens_caption, 1)
         for i, name in enumerate((TABLE_VIEW, STREAM_VIEW)):
             b = QPushButton(name)
             b.setCheckable(True)

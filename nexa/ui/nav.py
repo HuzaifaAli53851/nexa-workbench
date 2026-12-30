@@ -71,8 +71,11 @@ class NavButton(QAbstractButton):
         if self.compact:
             return QSize(PAD + GLYPH_WIDTH + PAD, h)
         bw = self._badge_width()
-        return QSize(PAD + GLYPH_WIDTH + 6 + self.fontMetrics().horizontalAdvance(self.text())
-                     + (bw + 8 if bw else 0) + PAD, h)
+        bold = QFont(self.font())
+        bold.setBold(True)                       # the current entry is painted bold: room for that
+        from PySide6.QtGui import QFontMetrics
+        text_w = QFontMetrics(bold).horizontalAdvance(self.text()) + 6
+        return QSize(PAD + GLYPH_WIDTH + 6 + text_w + (bw + 8 if bw else 0) + PAD, h)
 
     def minimumSizeHint(self) -> QSize:
         h = self.sizeHint().height()
@@ -156,7 +159,7 @@ class Sidebar(QFrame):
     Collapsible to icons; the current page is highlighted; coming-soon phases are disabled."""
     navigate = Signal(str)            # dashboard | guide | phase1..phase6 | lab | simulator
 
-    EXPANDED_WIDTH = 208
+    EXPANDED_WIDTH = 240
     COMPACT_WIDTH = 58
 
     def __init__(self, parent=None):
@@ -279,8 +282,8 @@ class PhaseBar(QWidget):
             b.clicked.connect(lambda _=False, n=ph.number: self.phase_clicked.emit(n))
             self.group.addButton(b)
             self.steps[ph.number] = b
-            lay.addWidget(b, 1 if ph.available else 0)
-        lay.addStretch(0)
+            lay.addWidget(b)
+        lay.addStretch(1)
 
     def set_current(self, number: int) -> None:
         self.steps[number].setChecked(True)

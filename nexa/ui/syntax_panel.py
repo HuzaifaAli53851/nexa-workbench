@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import (QBoxLayout, QCheckBox, QComboBox, QHBoxLayout, QLabel, QStackedWidget, QTabWidget,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QStackedWidget, QTabWidget,
                                QTextEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from .. import workbench as wb
@@ -17,8 +17,8 @@ from .symbol_table_view import SymbolTableView
 from .widgets import ERROR_BG, OK_BG, WARN_BG, SimpleTableModel, fit_columns, make_table_view, mono_font
 
 PLACEHOLDER = "-- Select a parser --"
-PLACEHOLDER_HINT = ("Select a parser to see its analysis: the parsing table, the stack trace, the parse tree, "
-                    "the AST and the symbol table.")
+PLACEHOLDER_HINT = ("Choose a parser above to see its analysis: the grammar, FIRST / FOLLOW, the parsing table, "
+                    "the LR states, the stack trace, the parse tree and the conflicts.")
 PREFER_SHIFT_LABEL = "LR(0) demo: prefer shift on conflicts"
 PREFER_SHIFT_BANNER = "Not a real LR(0) parse - conflicts were resolved by preferring shift."
 
@@ -53,20 +53,16 @@ class SyntaxPanel(QWidget):
         tf.setPointSize(tf.pointSize() + 3)
         tf.setBold(True)
         title.setFont(tf)
-        title.setWordWrap(True)          # the compact (260 px) column wraps it instead of growing
+        title.setWordWrap(True)
 
+        # the selector is shown in the compiler page's options row (phases 2 and 3 share it)
         self.parser_box = QComboBox()
         self.parser_box.addItem(PLACEHOLDER)
         self.parser_box.addItems(wb.PARSER_METHODS)
         self.parser_box.currentIndexChanged.connect(self._on_method)
-        # one row when the panel is wide; title above the selector while it is a narrow column
-        self.header = QBoxLayout(QBoxLayout.LeftToRight)
+        self.header = QHBoxLayout()
         self.header.addWidget(title)
         self.header.addStretch(1)
-        pick = QHBoxLayout()
-        pick.addWidget(QLabel("Parser:"))
-        pick.addWidget(self.parser_box, 1)
-        self.header.addLayout(pick)
         bar = self.header
 
         # LR(0) teaching demo. Visible only for LR(0), unchecked by default.
@@ -85,7 +81,7 @@ class SyntaxPanel(QWidget):
         self.placeholder.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
         self.placeholder.setWordWrap(True)
         self.placeholder.setObjectName("placeholder")
-        self.placeholder.setFont(theme.ui_font(11))
+        self.placeholder.setFont(theme.ui_font(12))
 
         # page 1: lexical errors block parsing
         self.lexerr_title = _big_label("Fix the lexical errors first")
@@ -109,19 +105,17 @@ class SyntaxPanel(QWidget):
         self.stack.addWidget(self.placeholder)
         self.stack.addWidget(lexerr_page)
         self.stack.addWidget(analysis_page)
-        # a stack's minimum is the largest of its pages; the narrow no-parser column must not inherit
-        # the analysis tabs' minimum (tables scroll instead)
+        # a stack's minimum is the largest of its pages: wide tables must not push the editor aside
+        # (they scroll instead), so the page fits beside the code at 1366 x 768
         self.stack.setMinimumWidth(200)
-        self.setMinimumWidth(220)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setContentsMargins(8, 8, 8, 8)
         lay.addLayout(bar)
         lay.addWidget(self.prefer_shift_box)
         lay.addWidget(self.prefer_shift_banner)
         lay.addWidget(self.stack, 1)
         self._models: dict[str, tuple] = {}
-        self._set_compact_header()
 
     def _build_tab_widgets(self) -> None:
         g = wb.grammar()
@@ -179,20 +173,11 @@ class SyntaxPanel(QWidget):
         """True only when LR(0) is selected and the demo checkbox is ticked."""
         return self.method == wb.PREFER_SHIFT_METHOD and self.prefer_shift_box.isChecked()
 
-    @property
-    def compact(self) -> bool:
-        """No parser selected: the panel is a narrow column (selector + hint)."""
-        return self.method is None
-
-    def _set_compact_header(self) -> None:
-        self.header.setDirection(QBoxLayout.TopToBottom if self.compact else QBoxLayout.LeftToRight)
-
     def tab_titles(self) -> list[str]:
         return [self.tabs.tabText(i) for i in range(self.tabs.count())]
 
     def _on_method(self, _index: int) -> None:
         method = self.method
-        self._set_compact_header()
         self.tabs.clear()
         self.prefer_shift_box.setVisible(method == wb.PREFER_SHIFT_METHOD)
         self._update_banner()
