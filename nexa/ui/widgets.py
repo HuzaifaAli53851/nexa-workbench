@@ -11,6 +11,7 @@ from .highlighter import NexaHighlighter
 ERROR_BG = QColor(theme.ERROR_BG)
 WARN_BG = QColor(theme.WARNING_BG)
 OK_BG = QColor(theme.SUCCESS_BG)
+SPAN_BG = QColor(theme.ACCENT_BG)   # symbol declaration + uses
 HIGHLIGHT_TEXT = QColor(theme.TEXT)     # coloured rows always keep dark, readable text
 
 # Qt enum attribute lookups cost ~25 µs each in PySide6. data() runs tens of thousands of times
@@ -81,18 +82,45 @@ class CodeEditor(QPlainTextEdit):
             top += round(self.blockBoundingRect(block).height())
             block = block.next()
 
-    def highlight_lines(self, lines: list[int]) -> None:
-        selections = []
-        for line in lines:
+    def highlight_lines(self, lines: list[int], warn_lines: list[int] = ()) -> None:
+        """Whole-line backgrounds: red for error lines, yellow for warning-only lines."""
+        self._line_selections = []
+        for colour, group in ((WARN_BG, [n for n in warn_lines if n not in lines]), (ERROR_BG, lines)):
+            for line in group:
+                block = self.document().findBlockByNumber(line - 1)
+                if not block.isValid():
+                    continue
+                sel = QTextEdit.ExtraSelection()
+                sel.format.setBackground(colour)
+                sel.format.setProperty(QTextFormat.FullWidthSelection, True)
+                sel.cursor = QTextCursor(block)
+                self._line_selections.append(sel)
+        self._apply_selections()
+
+    def highlight_spans(self, spans: list[tuple[int, int, int]]) -> None:
+        """Mark (line, col, length) spans, e.g. a symbol's declaration and uses; [] clears them."""
+        self._span_selections = []
+        for line, col, length in spans:
             block = self.document().findBlockByNumber(line - 1)
             if not block.isValid():
                 continue
+            cur = QTextCursor(block)
+            cur.movePosition(QTextCursor.Right, n=max(0, col - 1))
+            cur.movePosition(QTextCursor.Right, QTextCursor.KeepAnchor, length)
             sel = QTextEdit.ExtraSelection()
-            sel.format.setBackground(ERROR_BG)
-            sel.format.setProperty(QTextFormat.FullWidthSelection, True)
-            sel.cursor = QTextCursor(block)
-            selections.append(sel)
-        self.setExtraSelections(selections)
+            sel.format.setBackground(SPAN_BG)
+            sel.format.setFontWeight(QFont.Bold)
+            sel.cursor = cur
+            self._span_selections.append(sel)
+        self._apply_selections()
+
+    def highlighted_spans(self) -> list[tuple[int, int, str]]:
+        """(line, col, text) of the marked spans (for tests)."""
+        return [(s.cursor.block().blockNumber() + 1, s.cursor.selectionStart() - s.cursor.block().position() + 1,
+                 s.cursor.selectedText()) for s in getattr(self, "_span_selections", [])]
+
+    def _apply_selections(self) -> None:
+        self.setExtraSelections(getattr(self, "_line_selections", []) + getattr(self, "_span_selections", []))
 
     def go_to(self, line: int, column: int) -> None:
         block = self.document().findBlockByNumber(max(0, line - 1))

@@ -12,6 +12,7 @@ import pytest  # noqa: E402
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from nexa import workbench as wb  # noqa: E402
@@ -145,7 +146,7 @@ def test_ll1_accepts_basic_example(win):
     assert win.syntax.stack.currentIndex() == 2
     assert win.syntax.status_label.text().startswith("ACCEPTED")
     assert win.syntax.tab_titles() == ["Grammar", "FIRST / FOLLOW", "LL(1) Parsing Table",
-                                       "Stack Trace", "Parse Tree", "AST", "Conflicts (0)"]
+                                       "Stack Trace", "Parse Tree", "AST", "Symbol Table", "Conflicts (0)"]
     assert win.syntax.trace_view.model().rows[-1][3] == "Accept"
     assert win.syntax.tree.topLevelItemCount() == 1
 
@@ -360,3 +361,48 @@ def test_ast_tab_only_after_an_accepted_parse(win):
     win.editor.setPlainText("BEGIN\nNUM x := 5 - 3/\nFINISH")
     win.refresh()
     assert "AST" not in syn.tab_titles()
+
+
+def test_symbol_table_tab_scopes_rows_and_highlights(win):
+    select_parser(win, "CLR(1)")
+    win.load_file(EXAMPLES / "03_array_function.nx")
+    syn = win.syntax
+    assert syn.status_label.text() == "ACCEPTED - 0 semantic errors   (CLR(1))"
+    titles = syn.tab_titles()
+    assert titles.index("Symbol Table") == titles.index("AST") + 1
+    view = syn.symbol_view
+    assert view.scope_names == ["global  (4)", "function SUM_TWO  (2)", "function DISPLAY_MESSAGE  (0)"]
+    model = view.table.model()
+    assert [model.headerData(c, Qt.Horizontal) for c in range(model.columnCount())] == [
+        "Name", "Kind", "Type", "Scope", "Level", "Declared", "Size/Params", "Init", "Used at"]
+    assert model.rowCount() == 6
+    view.select_scope("function SUM_TWO")              # the scope tree filters the table
+    assert [view.table.model().index(r, 0).data() for r in range(view.table.model().rowCount())] == ["first", "second"]
+    view.select_scope("global")
+    row = [s.name for s in view.shown].index("scores")
+    view.table.setCurrentIndex(view.table.model().index(row, 0))
+    marks = win.editor.highlighted_spans()
+    assert marks[0] == (13, 11, "scores") and len(marks) == 7 and {m[2] for m in marks} == {"scores"}
+    assert win.editor.textCursor().blockNumber() + 1 == 13      # jumped to the declaration
+
+
+def test_semantic_errors_in_status_and_error_list(win):
+    select_parser(win, "LL(1)")
+    win.editor.setPlainText("BEGIN\nSHOW(ghost)/\nNUM u/\nSHOW(u)/\nEXIT/\nFINISH")
+    win.refresh()
+    syn, lex = win.syntax, win.lexical
+    assert syn.status_label.text() == "SEMANTIC ERRORS: 2   (LL(1))"
+    assert "Symbol Table" in syn.tab_titles()
+    model = lex.errors_view.model()
+    rows = [[model.index(r, c).data() for c in range(4)] for r in range(model.rowCount())]
+    assert rows == [
+        ["SEMANTIC", "2", "6", "undeclared identifier 'ghost': it is not declared in this scope or in any enclosing scope"],
+        ["SEMANTIC", "4", "6", "Warning: 'u' is read before any value is assigned to it (declared at line 3 without a value)"],
+        ["SEMANTIC", "5", "1", "EXIT is only allowed inside a REPEAT or COUNT loop"],
+    ]
+    assert lex.errors_status.text() == "No lexical errors · 2 semantic error(s) · 1 semantic warning(s)"
+    lex._jump(model.index(2, 0))
+    assert win.editor.textCursor().blockNumber() + 1 == 5
+    win.editor.setPlainText("BEGIN\nNUM x := 1/\nCHECK (TRUE) { NUM x := 2/ }\nFINISH")
+    win.refresh()
+    assert syn.status_label.text() == "ACCEPTED - 0 semantic errors, 1 warning(s)   (LL(1))"

@@ -13,6 +13,7 @@ from ..parsers.lr_driver import PREFER_SHIFT_NOTE
 from ..tokens import END_MARKER
 from . import theme
 from .lr_states_view import LRStatesView
+from .symbol_table_view import SymbolTableView
 from .widgets import ERROR_BG, OK_BG, WARN_BG, SimpleTableModel, fit_columns, make_table_view, mono_font
 
 PLACEHOLDER = "-- Select a parser --"
@@ -41,6 +42,7 @@ class SyntaxPanel(QWidget):
     method_changed = Signal(str)
     options_changed = Signal()          # the LR(0) prefer-shift checkbox was toggled
     jump_requested = Signal(int, int)
+    symbol_picked = Signal(list)             # (line, col, length) spans to highlight in the editor
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -144,6 +146,8 @@ class SyntaxPanel(QWidget):
         self.ast_tree.setColumnWidth(0, 420)
         self.ast_tree.setToolTip("Double-click a node to jump to it in the editor")
         self.ast_tree.itemDoubleClicked.connect(self._ast_jump)
+        self.symbol_view = SymbolTableView()
+        self.symbol_view.symbol_picked.connect(self.symbol_picked)
 
         self.conflict_caption = _big_label(size=11)
         self.conflict_view = make_table_view()
@@ -292,10 +296,21 @@ class SyntaxPanel(QWidget):
         parse = result.parse
         demo = " - prefer-shift demo" if result.prefer_shift else ""
         if result.accepted:
-            self.status_label.setText(f"ACCEPTED   ({method}{demo})")
-            theme.set_state(self.status_label, "ok")
-            self.detail_label.setText(f"{len(result.lex.tokens)} tokens, {len(parse.steps)} parser steps, "
-                                      f"{parse.tree.count()} parse tree nodes.")
+            sem = result.semantic
+            if sem is None:                       # prefer-shift demo: not a real parse, not analysed
+                self.status_label.setText(f"ACCEPTED   ({method}{demo})")
+                theme.set_state(self.status_label, "ok")
+            else:
+                self.status_label.setText(f"{wb.semantic_status(result)}   ({method})")
+                theme.set_state(self.status_label, "error" if sem.errors else ("warn" if sem.warnings else "ok"))
+            details = (f"{len(result.lex.tokens)} tokens, {len(parse.steps)} parser steps, "
+                       f"{parse.tree.count()} parse tree nodes")
+            if sem is not None:
+                details += (f", {len(sem.table.symbols())} symbols in {len(sem.table.scopes)} scopes"
+                            f" - see the error list for the {len(sem.diagnostics)} SEMANTIC diagnostic(s)"
+                            if sem.diagnostics else f", {len(sem.table.symbols())} symbols in "
+                                                    f"{len(sem.table.scopes)} scopes")
+            self.detail_label.setText(details + ".")
         else:
             e = parse.error
             self.status_label.setText(f"REJECTED   ({method}{demo})")
@@ -316,7 +331,7 @@ class SyntaxPanel(QWidget):
 
     # tabs that exist only after an ACCEPTED parse, inserted after "Parse Tree"
     def _result_tabs(self) -> list[tuple[QWidget, str]]:
-        return [(self.ast_tree, "AST")]
+        return [(self.ast_tree, "AST"), (self.symbol_view, "Symbol Table")]
 
     def _set_result_tabs(self, result: wb.RunResult) -> None:
         show = result.ast is not None
@@ -332,6 +347,7 @@ class SyntaxPanel(QWidget):
         self.ast_tree.clear()
         if show:
             self._fill_ast(result.ast)
+        self.symbol_view.set_result(result.semantic)
 
     def _fill_ast(self, program) -> None:
         navy, muted = QColor(theme.PRIMARY), QColor(theme.MUTED)

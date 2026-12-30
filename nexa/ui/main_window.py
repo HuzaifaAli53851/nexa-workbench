@@ -184,6 +184,7 @@ class MainWindow(QMainWindow):
         self.lexical.jump_requested.connect(self.editor.go_to)
         self.syntax = SyntaxPanel()
         self.syntax.jump_requested.connect(self.editor.go_to)
+        self.syntax.symbol_picked.connect(self._symbol_picked)
         self.syntax.method_changed.connect(self._method_changed)
         self.syntax.options_changed.connect(self.refresh)
 
@@ -205,12 +206,22 @@ class MainWindow(QMainWindow):
         else:
             result = wb.run(source, method, prefer_shift=self.syntax.prefer_shift)
         self.last_result = result
-        self.lexical.update_lex(result.lex)
+        semantic = result.semantic.diagnostics if result.semantic else []
+        self.lexical.update_lex(result.lex, semantic)
         self.syntax.show_result(result if method else None)
         lines = [d.line for d in result.lex.errors if d.line]
         if result.parse is not None and result.parse.error is not None:
             lines.append(result.parse.error.line)
-        self.editor.highlight_lines(lines)
+        lines += [d.line for d in semantic if not d.is_warning and d.line]
+        self.editor.highlight_spans([])
+        self.editor.highlight_lines(lines, [d.line for d in semantic if d.is_warning and d.line])
+
+    def _symbol_picked(self, spans: list) -> None:
+        """Symbol Table row clicked: mark its declaration and every use, and show the declaration."""
+        self.editor.highlight_spans(spans)
+        if spans:
+            line, col, _ = spans[0]
+            self.editor.go_to(line, col)
 
     def _method_changed(self, _method: str) -> None:
         QApplication.setOverrideCursor(Qt.WaitCursor)   # first LR selection builds the tables

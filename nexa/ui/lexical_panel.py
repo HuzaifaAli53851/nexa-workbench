@@ -10,7 +10,7 @@ from .. import workbench as wb
 from ..lexer import LexResult, TokenTrace
 from . import theme
 from .dfa_view import DfaView
-from .widgets import ERROR_BG, SimpleTableModel, fit_columns, make_table_view, mono_font
+from .widgets import ERROR_BG, WARN_BG, SimpleTableModel, fit_columns, make_table_view, mono_font
 
 TOKEN_HEADERS = ["#", "Line:Col", "Category", "Token type", "Lexeme"]
 ERROR_HEADERS = ["Phase", "Line", "Col", "Message"]
@@ -76,11 +76,12 @@ class LexicalPanel(QWidget):
         self.errors_view = make_table_view()
         self.errors_view.setWordWrap(True)
         self.errors_view.doubleClicked.connect(self._jump)
-        self.errors_view.setToolTip("Double-click to jump to the line; click to show its DFA path")
+        self.errors_view.setToolTip("Double-click to jump to the line; click a lexical error to show its DFA path")
+        self.diagnostics = []       # rows of the error list: lexical errors, then SEMANTIC errors/warnings
         self.err_box = err_box = QWidget()
         el = QVBoxLayout(err_box)
         el.setContentsMargins(0, 0, 0, 0)
-        el.addWidget(_section("Lexical errors"))
+        el.addWidget(_section("Errors  (lexical and semantic)"))
         el.addWidget(self.errors_status)
         el.addWidget(self.errors_view)
 
@@ -124,7 +125,8 @@ class LexicalPanel(QWidget):
         lay.addWidget(split, 1)
 
     # ------------------------------------------------------------ update
-    def update_lex(self, lex: LexResult) -> None:
+    def update_lex(self, lex: LexResult, semantic: list | None = None) -> None:
+        """semantic: SEMANTIC diagnostics of an accepted program; they share the error list."""
         self.lex = lex
         self._trace_at = {(tr.line, tr.column): tr for tr in lex.traces}
         rows = [[str(i + 1), f"{t.line}:{t.column}", t.category, t.type, t.lexeme]
@@ -138,19 +140,26 @@ class LexicalPanel(QWidget):
         self.stream_view.setPlainText(_keep_pairs_together(text, self._stream_spans))
         self.stream_view.blockSignals(False)
 
-        erows = [[d.phase, str(d.line), str(d.column), d.message] for d in lex.errors]
+        semantic = list(semantic or [])
+        self.diagnostics = list(lex.errors) + semantic
+        erows = [[d.phase, str(d.line), str(d.column), ("Warning: " if d.is_warning else "") + d.message]
+                 for d in self.diagnostics]
         self.errors_view.setModel(SimpleTableModel(
-            ERROR_HEADERS, erows, row_colors={i: ERROR_BG for i in range(len(erows))}))
+            ERROR_HEADERS, erows,
+            row_colors={i: WARN_BG if d.is_warning else ERROR_BG for i, d in enumerate(self.diagnostics)}))
         fit_columns(self.errors_view)
         self.errors_view.selectionModel().currentRowChanged.connect(self._error_picked)
         self.errors_view.setVisible(bool(erows))
         self.err_box.setMaximumHeight(16777215 if erows else 44)   # give the DFA the room when clean
-        if lex.ok:
-            self.errors_status.setText("No lexical errors")
-            theme.set_state(self.errors_status, "ok")
-        else:
-            self.errors_status.setText(f"{len(lex.errors)} lexical error(s)")
-            theme.set_state(self.errors_status, "error")
+        n_err = sum(1 for d in semantic if not d.is_warning)
+        n_warn = len(semantic) - n_err
+        parts = [f"{len(lex.errors)} lexical error(s)" if lex.errors else "No lexical errors"]
+        if n_err:
+            parts.append(f"{n_err} semantic error(s)")
+        if n_warn:
+            parts.append(f"{n_warn} semantic warning(s)")
+        self.errors_status.setText(" · ".join(parts))
+        theme.set_state(self.errors_status, "error" if (lex.errors or n_err) else ("warn" if n_warn else "ok"))
 
         self.dfa.set_usage(wb.dfa_usage(lex))
         self.dfa.set_path([])
@@ -197,11 +206,12 @@ class LexicalPanel(QWidget):
     def _error_picked(self, current, _previous=None) -> None:
         if self.lex is None or not current.isValid():
             return
-        d = self.lex.errors[current.row()]
-        self.show_trace(self._trace_at.get((d.line, d.column)), str(d))
+        d = self.diagnostics[current.row()]
+        trace = self._trace_at.get((d.line, d.column)) if d.phase == "LEXICAL" else None
+        self.show_trace(trace, str(d))
 
     def _jump(self, index) -> None:
-        d = self.lex.errors[index.row()]
+        d = self.diagnostics[index.row()]
         if d.line:
             self.jump_requested.emit(d.line, d.column or 1)
 

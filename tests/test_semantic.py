@@ -186,3 +186,13 @@ def test_same_symbol_table_from_every_parser(method):
 def test_no_semantic_result_without_an_accepted_parse():
     res = wb.run("BEGIN\nSHOW(x)\nFINISH")
     assert res.semantic is None and wb.semantic_status(res).startswith("NOT ANALYSED")
+
+
+def test_cli_symbols(capsys):
+    from nexa.__main__ import main as cli_main
+    assert cli_main(["symbols", str(ROOT / "examples" / "03_array_function.nx"), "--parser", "SLR(1)"]) == 0
+    out = capsys.readouterr().out
+    assert "function SUM_TWO @3:10  (level 1): first, second" in out
+    assert "Name             Kind       Type   Scope" in out and out.rstrip().endswith("ACCEPTED - 0 semantic errors")
+    assert cli_main(["symbols", str(ROOT / "examples" / "invalid" / "missing_terminator.nx")]) == 1
+    assert "NOT ANALYSED" in capsys.readouterr().out
