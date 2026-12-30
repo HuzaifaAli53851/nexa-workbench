@@ -1,0 +1,42 @@
+// Semantic errors: this program is lexically and syntactically valid (every parser
+// accepts it), but the semantic checks reject it. Each error line ends with a comment
+// "line N: ..." giving the line the error is reported on.
+// Run: python -m nexa symbols examples/invalid/semantic_errors.nx
+BEGIN
+NUM total := 0/
+ARRAY NUM marks[3]/
+
+TASK NUM add(NUM a, NUM b)
+{
+    NUM a := 1/                     // line 11: redeclaration ('a' is already a parameter)
+    GIVE a ADD b/
+}
+
+TASK EMPTY greet()
+{
+    GIVE 1/                         // line 17: GIVE with a value in an EMPTY function
+}
+
+TASK NUM half(NUM n)
+{
+    GIVE/                           // line 22: GIVE without a value in a NUM function
+}
+
+SHOW(count)/                        // line 25: undeclared identifier
+SHOW(late)/                         // line 26: used before its declaration
+NUM late := 5/
+SHOW(marks)/                        // line 28: array used without an index
+SHOW(total[0])/                     // line 29: index on something that is not an array
+SHOW(LENGTH(total))/                // line 30: LENGTH on something that is not an array
+total()/                            // line 31: calling something that is not a function
+total := add(1)/                    // line 32: wrong number of arguments
+GIVE total/                         // line 33: GIVE outside a function
+EXIT/                               // line 34: EXIT outside a loop
+CHECK (total GT 0)
+{
+    SKIP/                           // line 37: SKIP outside a loop
+    NUM total := 2/                 // line 38: warning: shadows the global 'total'
+}
+NUM unset/
+SHOW(unset)/                        // line 41: warning: read before any assignment
+FINISH

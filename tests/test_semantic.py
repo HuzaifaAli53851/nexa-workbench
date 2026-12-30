@@ -196,3 +196,71 @@ def test_cli_symbols(capsys):
     assert "Name             Kind       Type   Scope" in out and out.rstrip().endswith("ACCEPTED - 0 semantic errors")
     assert cli_main(["symbols", str(ROOT / "examples" / "invalid" / "missing_terminator.nx")]) == 1
     assert "NOT ANALYSED" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------ the example files
+def test_symbol_table_of_03_array_function():
+    res = wb.run((ROOT / "examples" / "03_array_function.nx").read_text(encoding="utf-8"))
+    t = res.semantic.table
+    assert res.ok and res.semantic.diagnostics == []
+    assert [s.name for s in t.scopes] == ["global", "function SUM_TWO", "function DISPLAY_MESSAGE"]
+    by_name = {s.name: s for s in t.symbols()}
+    assert set(by_name) == {"SUM_TWO", "first", "second", "DISPLAY_MESSAGE", "scores", "result"}
+    f = by_name["SUM_TWO"]
+    assert (f.kind, f.type, f.params, f.scope_name, f.level, f.declared) == (
+        "function", "NUM", [("NUM", "first"), ("NUM", "second")], "global", 0, "3:10")
+    assert [str(u) for u in f.uses] == ["17:15 call"]
+    for name, col in (("first", 22), ("second", 33)):
+        p = by_name[name]
+        assert (p.kind, p.type, p.scope_name, p.level, p.declared, p.initialized) == (
+            "parameter", "NUM", "function SUM_TWO", 1, f"3:{col}", True)
+    assert [str(u) for u in by_name["first"].uses] == ["5:10 r"]
+    assert [str(u) for u in by_name["second"].uses] == ["5:20 r"]
+    d = by_name["DISPLAY_MESSAGE"]
+    assert (d.type, d.params, [str(u) for u in d.uses]) == ("EMPTY", [], ["18:1 call"])
+    arr = by_name["scores"]
+    assert (arr.kind, arr.type, arr.size, arr.declared, arr.initialized) == ("array", "NUM", 3, "13:11", False)
+    assert [str(u) for u in arr.uses] == ["14:1 w", "15:1 w", "16:1 w", "17:23 r", "17:34 r", "20:13 r"]
+    r = by_name["result"]
+    assert (r.kind, r.initialized, [str(u) for u in r.uses]) == ("variable", True, ["19:6 r"])
+    assert arr.positions()[0] == (13, 11, 6) and len(arr.positions()) == 7
+
+
+def _expected_from_comments(path: Path) -> list[tuple[int, bool, str]]:
+    """'// line N: [warning: ]text' comments -> (N, is_warning, text); N must be the comment's own line."""
+    out = []
+    for i, text in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if "// line " in text:
+            note = text.split("// line ", 1)[1]
+            n, msg = note.split(":", 1)
+            assert int(n) == i, f"comment on line {i} says line {n}"
+            msg = msg.strip()
+            out.append((i, msg.startswith("warning:"), msg))
+    return out
+
+
+@pytest.mark.parametrize("method", ["LL(1)", "SLR(1)", "CLR(1)", "LALR(1)"])
+def test_semantic_errors_example_reports_each_error_on_its_line(method):
+    path = ROOT / "examples" / "invalid" / "semantic_errors.nx"
+    res = wb.run(path.read_text(encoding="utf-8"), method)
+    assert res.accepted and not res.ok                       # parses, but semantically rejected
+    expected = _expected_from_comments(path)
+    got = [(d.line, d.is_warning) for d in res.semantic.diagnostics]
+    assert got == [(n, w) for n, w, _ in expected]
+    assert len(res.semantic.errors) == 13 and len(res.semantic.warnings) == 2
+    keyword = {11: "already declared", 17: "EMPTY function", 22: "must return a NUM", 25: "undeclared identifier",
+               26: "used before its declaration", 28: "without an index", 29: "not an array",
+               30: "LENGTH needs an array", 31: "not a function", 32: "takes 2 arguments but 1",
+               33: "GIVE is only allowed inside a TASK", 34: "EXIT is only allowed", 37: "SKIP is only allowed",
+               38: "shadows", 41: "read before any value"}
+    for d in res.semantic.diagnostics:
+        assert keyword[d.line] in d.message, d
+    assert wb.semantic_status(res) == "SEMANTIC ERRORS: 13"
+
+
+def test_cli_run_reports_semantic_errors():
+    import subprocess, sys
+    out = subprocess.run([sys.executable, "-m", "nexa", "run", "examples/invalid/semantic_errors.nx", "--no-tree"],
+                         cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    assert out.returncode == 1
+    assert "Parse status: ACCEPTED" in out.stdout and out.stdout.rstrip().endswith("SEMANTIC ERRORS: 13")

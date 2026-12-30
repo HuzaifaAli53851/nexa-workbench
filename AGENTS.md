@@ -38,10 +38,14 @@ nexa/parsers/lr_tables.py    LR(0)/SLR(1)/CLR(1)/LALR(1) tables + conflicts     
 nexa/parsers/lr_driver.py    shift-reduce driver for all four LR tables          [done]
 nexa/parsers/hints.py        shared syntax-error hints
 nexa/parse_tree.py           ParseNode shared by all parsers
+nexa/ast_nodes.py            AST dataclasses (line:col on every node)
+nexa/ast_builder.py          parse tree -> AST, ...Tail chains folded left to right    [done]
+nexa/semantic/symbols.py     Scope, Symbol, SymbolTable
+nexa/semantic/analyzer.py    declaration checks -> SEMANTIC diagnostics (no type checking yet) [done]
 nexa/workbench.py            pipeline used by both CLI and GUI
-nexa/__main__.py             CLI: run | tokens | grammar | table | states | dfa | lr0-report | analyze
+nexa/__main__.py             CLI: run | tokens | grammar | table | states | dfa | lr0-report | analyze | ast | symbols
 nexa/ui/                     PySide6 pages (splash, dashboard, guide, compiler, grammar lab), theme.py + style.qss, highlighter
-examples/*.nx                valid programs; examples/invalid/*.nx must be rejected
+examples/*.nx                valid programs; examples/invalid/*.nx must be rejected (lexer, parser or semantic checks)
 tests/                       pytest
 ```
 

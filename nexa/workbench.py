@@ -74,7 +74,13 @@ class RunResult:
 
     @property
     def accepted(self) -> bool:
+        """The parser accepted the program (lexical + syntax phases)."""
         return self.parse is not None and self.parse.accepted and self.lex.ok
+
+    @property
+    def ok(self) -> bool:
+        """Accepted and free of SEMANTIC errors (warnings allowed)."""
+        return self.accepted and (self.semantic is None or self.semantic.ok)
 
 
 def run(source: str, method: str = "LL(1)", prefer_shift: bool = False) -> RunResult:
@@ -100,6 +106,7 @@ def run(source: str, method: str = "LL(1)", prefer_shift: bool = False) -> RunRe
         # the prefer-shift demo is not a real parse, so it gets no AST
         res.ast = build_ast(res.parse.tree)
         res.semantic = analyze_semantics(res.ast)
+        res.diagnostics.extend(res.semantic.diagnostics)
     return res
 
 

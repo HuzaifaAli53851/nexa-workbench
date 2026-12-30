@@ -56,10 +56,12 @@ def test_tree_identical_to_ll1(method, path):
 def test_invalid_examples_rejected(method, path):
     ll = wb.run(src(path), "LL(1)")
     lr = wb.run(src(path), method)
-    assert not lr.accepted
+    assert not lr.ok
     d = lr.diagnostics[0]
     assert d.line > 0
-    if d.phase == "SYNTAX":
+    if d.phase == "SEMANTIC":                  # parses fine, rejected by the semantic checks
+        assert lr.accepted and [str(x) for x in lr.diagnostics] == [str(x) for x in ll.diagnostics]
+    elif d.phase == "SYNTAX":
         assert d.line == ll.diagnostics[0].line
         assert lr.parse.steps[-1].action.startswith("ERROR:")
     else:

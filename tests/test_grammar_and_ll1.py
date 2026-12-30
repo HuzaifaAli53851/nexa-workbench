@@ -75,7 +75,7 @@ def test_valid_examples_accepted(path):
 @pytest.mark.parametrize("path", sorted((EXAMPLES / "invalid").glob("*.nx")), ids=lambda p: p.name)
 def test_invalid_examples_rejected(path):
     res = wb.run(path.read_text(encoding="utf-8"))
-    assert not res.accepted and res.diagnostics
+    assert not res.ok and res.diagnostics      # rejected by the lexer, the parser or the semantic checks
     assert all(d.line > 0 for d in res.diagnostics)
 
 

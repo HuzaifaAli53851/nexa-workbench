@@ -89,7 +89,11 @@ def cmd_run(args) -> int:
         n = len(result.parse.steps)
         print(f"Parse status: ACCEPTED  ({len(result.lex.tokens)} tokens, {n} parser steps, "
               f"{result.parse.tree.count()} tree nodes)")
-        return 0
+        if result.semantic is not None and result.semantic.diagnostics:
+            for d in result.semantic.diagnostics:
+                print(" ", d)
+            print(wb.semantic_status(result))
+        return 0 if result.ok else 1
     print("Parse status: REJECTED")
     for d in result.diagnostics:
         print(" ", d)

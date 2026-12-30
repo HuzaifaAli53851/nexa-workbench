@@ -57,6 +57,9 @@ python -m nexa grammar                                           # productions, 
 python -m nexa table                                             # LL(1) predictive table
 python -m nexa states --parser "CLR(1)" --state 12               # LR item sets with transitions (also --find TEXT)
 python -m nexa lr0-report                                        # LR(0) prefer-shift experiment -> docs/LR0_PREFER_SHIFT_RESULTS.md
+python -m nexa ast examples/03_array_function.nx                 # abstract syntax tree (--parser to pick the parser)
+python -m nexa symbols examples/03_array_function.nx             # scopes, symbol table, SEMANTIC errors/warnings
+python -m nexa symbols examples/invalid/semantic_errors.nx       # one of each semantic error, exit code 1
 python -m nexa analyze --list                                    # Grammar Lab presets
 python -m nexa analyze --preset "Nexa original"                  # left recursion, non-determinism, ambiguity
 python -m nexa analyze --file my_grammar.txt --max-length 12     # any grammar in nexa_grammar.py notation
@@ -89,7 +92,7 @@ Results for the two Nexa grammars:
 | **Left recursion (indirect)** | **Transformed (left-recursive expression)** |
 | ![left recursion](docs/screenshots/r_lab_left_recursion.png) | ![transformed](docs/screenshots/v_lab_transformed.png) |
 
-## Status (milestone 2 + UI + Grammar Lab)
+## Status (milestone 2 + UI + Grammar Lab + AST and symbol table)
 
 | Area | Status |
 |---|---|
@@ -99,9 +102,11 @@ Results for the two Nexa grammars:
 | LL(1) | Table, conflict check, step-by-step driver, parse tree, syntax errors with expected tokens. **Working.** |
 | SLR(1) / CLR(1) / LALR(1) | Item sets, ACTION/GOTO tables, shift-reduce driver with stack trace and parse tree. **Working**; trees are identical to LL(1) on every example. |
 | LR(0) | Same driver. Grammar v2.1 has 188 LR(0) conflicts, so it **stops with a GRAMMAR error at the first conflict**. An optional, clearly labelled "prefer shift" demo mode exists for comparison. |
-| Desktop UI | Splash, dashboard, Learn Nexa guide and compiler page in a white theme. Compiler page: editor with line numbers, syntax highlighting and sample programs; live Tokens (table or stream view), lexical errors and lexer DFA; parser selector with tabs for Grammar, FIRST / FOLLOW, LR States, parsing table, Stack Trace, Parse Tree and Conflicts |
+| Desktop UI | Splash, dashboard, Learn Nexa guide and compiler page in a white theme. Compiler page: editor with line numbers, syntax highlighting and sample programs; live Tokens (table or stream view), lexical errors and lexer DFA; parser selector with tabs for Grammar, FIRST / FOLLOW, LR States, parsing table, Stack Trace, Parse Tree, AST, Symbol Table and Conflicts; one error list for LEXICAL and SEMANTIC diagnostics |
 | Grammar Lab | Left recursion, non-determinism, left factoring, ambiguity and make-LL(1) on any grammar, in the GUI and with `python -m nexa analyze` |
-| Semantic analysis, interpreter, academic dataset | Later milestones |
+| AST | `nexa/ast_builder.py` builds it from the parse tree (identical for every working parser); every `...Tail` chain is folded left to right, so `a SUBTRACT b SUBTRACT c` = `(a - b) - c`. GUI tab **AST**, CLI `ast` |
+| Symbol table + declaration checks | `nexa/semantic/`: global, function, block and COUNT-header scopes; undeclared / redeclared / used-before-declaration names, array and LENGTH misuse, calls to non-functions, argument counts, GIVE rules, EXIT/SKIP outside loops (phase SEMANTIC, line:col); warnings for shadowing and straight-line reads before assignment. GUI tab **Symbol Table** (scope tree, click a row to mark its declaration and uses), CLI `symbols` |
+| Type checking, interpreter, academic dataset | Later milestones |
 
 ## Parser compatibility of grammar v2.1
 
