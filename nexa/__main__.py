@@ -162,6 +162,8 @@ def cmd_states(args) -> int:
 
 def cmd_dfa(args) -> int:
     from .lexer import ACCEPTING, STATE_DESCRIPTIONS
+    if args.line is not None or args.all:
+        return _dfa_simulation(args)
     _hr("LEXER DFA STATES  (* = accepting)")
     for s, desc in STATE_DESCRIPTIONS.items():
         acc = f"* -> {ACCEPTING[s] or 'discard'}" if s in ACCEPTING else ""
@@ -180,6 +182,26 @@ def cmd_dfa(args) -> int:
               f"edges used: {len(usage.edges)}   error states: "
               f"{', '.join(sorted(usage.error_states)) or 'none'}")
     return 0
+
+
+def _dfa_simulation(args) -> int:
+    """--line N: step table of one line;  --all: whole program + per-line summary + counts."""
+    from . import dfa_sim
+    if not args.file:
+        print("error: --line and --all need a FILE", file=sys.stderr)
+        return 2
+    source = _read(args.file)
+    if args.all:
+        _hr(f"DFA SIMULATION, WHOLE PROGRAM  ({args.file})")
+        print(dfa_sim.program_report(source))
+        return 0 if dfa_sim.simulate(source).errors == [] else 1
+    n_lines = len(source.split("\n"))
+    if not 1 <= args.line <= n_lines:
+        print(f"error: line {args.line} does not exist ({args.file} has {n_lines} lines)", file=sys.stderr)
+        return 2
+    _hr(f"DFA SIMULATION, LINE {args.line}  ({args.file})")
+    print(dfa_sim.line_report(source, args.line))
+    return 0 if not any(s.errors for s in dfa_sim.dfa_steps_for_line(source, args.line)) else 1
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -285,6 +307,10 @@ def main(argv=None) -> int:
     st.set_defaults(func=cmd_states)
     d = sub.add_parser("dfa", help="lexer DFA edges, and the path of every lexeme of a file")
     d.add_argument("file", nargs="?")
+    dm = d.add_mutually_exclusive_group()
+    dm.add_argument("--line", type=int, metavar="N", help="step table of line N, character by character")
+    dm.add_argument("--all", action="store_true",
+                    help="whole-program step table + per-line summary + state/edge visit counts")
     d.set_defaults(func=cmd_dfa)
     lr0 = sub.add_parser("lr0-report", help="LR(0) prefer-shift experiment on every example; writes a Markdown report")
     lr0.add_argument("--out", help="output file (default: docs/LR0_PREFER_SHIFT_RESULTS.md)")

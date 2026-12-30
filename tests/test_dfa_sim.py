@@ -187,3 +187,39 @@ def test_errors_and_recovery_match_the_lexer():
     bad_escape = dfa_steps_for_line('TEXT s := "a\\qb"/', 1)
     s = [x for x in bad_escape if x.token is not None and x.token.type == "STR_LIT"][0]
     assert s.failed and s.action == "accept STR_LIT '\"a\\qb\"'; ERROR: unknown escape sequence '\\q'"
+
+
+# ------------------------------------------------------------------ CLI
+def test_cli_dfa_line(capsys):
+    from nexa.__main__ import main
+    assert main(["dfa", str(ROOT / "examples" / "01_basic.nx"), "--line", "3"]) == 0
+    out = capsys.readouterr().out
+    assert "Line 3: NUM age := 20/" in out
+    assert "  3    M     letter      SID      SID          keyword check: 'NUM' is a reserved word -> NUM" in out
+    assert "14 steps.  Tokens: <NUM, NUM> <ID, age> <ASSIGN, :=> <INT_LIT, 20> <TERMINATOR, />" in out
+    assert main(["dfa", str(ROOT / "examples" / "invalid" / "lexical_errors.nx"), "--line", "2"]) == 1
+    assert "ERROR: malformed numeric literal '12abc'" in capsys.readouterr().out
+    assert main(["dfa", str(ROOT / "examples" / "01_basic.nx"), "--line", "99"]) == 2
+    assert "line 99 does not exist" in capsys.readouterr().err
+
+
+def test_cli_dfa_all(capsys):
+    from nexa.__main__ import main
+    assert main(["dfa", str(ROOT / "examples" / "01_basic.nx"), "--all"]) == 0
+    out = capsys.readouterr().out
+    run = simulate(src(ROOT / "examples" / "01_basic.nx"))
+    assert f"WHOLE PROGRAM  ({len(run.steps)} steps, 23 tokens including EOF, 0 lexical error(s))" in out
+    assert "  1     21   ↵     newline     S0        S0           skip whitespace (newline)" in out
+    for section in ("PER-LINE SUMMARY", "STATE VISITS", "EDGE COUNTS"):
+        assert section in out
+    assert "  S0           23      Start state" in out and "  SID       SID          46" in out
+    assert main(["dfa", str(ROOT / "examples" / "invalid" / "lexical_errors.nx"), "--all"]) == 1
+
+
+def test_cli_dfa_without_options_is_unchanged(capsys):
+    """The original `dfa FILE` output: states, edges, one path per lexeme, usage line."""
+    from nexa.__main__ import main
+    assert main(["dfa", str(ROOT / "examples" / "01_basic.nx")]) == 0
+    out = capsys.readouterr().out
+    assert "DFA PATH PER LEXEME" in out and "STEP" not in out and "PER-LINE SUMMARY" not in out
+    assert "    3:5    age: S0 -> SID x3 -> accept ID" in out
