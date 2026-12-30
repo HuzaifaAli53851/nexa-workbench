@@ -31,14 +31,16 @@ nexa/tokens.py               token types, 42 reserved words, categories
 nexa/lexer.py                table-driven DFA lexer (TRANSITIONS / ACCEPTING are data)
 nexa/grammar/nexa_grammar.py frozen grammar v2.1 (single source of truth)
 nexa/grammar/grammar.py      Grammar, nullable, FIRST, FOLLOW, validation
+nexa/grammar/analysis.py     Grammar Lab: left recursion, left factoring, ambiguity (on copies only)
+nexa/grammar/presets.py      Grammar Lab presets (v2.1, original spec section 15, textbook grammars)
 nexa/parsers/ll1.py          LL(1) table + driver with step trace + parse tree   [done]
 nexa/parsers/lr_tables.py    LR(0)/SLR(1)/CLR(1)/LALR(1) tables + conflicts      [done]
 nexa/parsers/lr_driver.py    shift-reduce driver for all four LR tables          [done]
 nexa/parsers/hints.py        shared syntax-error hints
 nexa/parse_tree.py           ParseNode shared by all parsers
 nexa/workbench.py            pipeline used by both CLI and GUI
-nexa/__main__.py             CLI: run | tokens | grammar | table | states | dfa | lr0-report
-nexa/ui/                     PySide6 pages (splash, dashboard, guide, compiler), theme.py + style.qss, highlighter
+nexa/__main__.py             CLI: run | tokens | grammar | table | states | dfa | lr0-report | analyze
+nexa/ui/                     PySide6 pages (splash, dashboard, guide, compiler, grammar lab), theme.py + style.qss, highlighter
 examples/*.nx                valid programs; examples/invalid/*.nx must be rejected
 tests/                       pytest
 ```

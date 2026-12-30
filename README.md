@@ -11,25 +11,26 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate      macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 
-python -m pytest -q                                   # 306 tests, about 12 s
+python -m pytest -q                                   # 379 tests, about 12 s
 python main.py                                        # desktop workbench (re-parses live as you type)
 ```
 
 ### Desktop screens
 
-`python main.py` opens three pages in one window (a `QStackedWidget`). Every page except the dashboard has a
+`python main.py` opens four pages in one window (a `QStackedWidget`). Every page except the dashboard has a
 **Home** button in its top bar.
 
 1. **Splash screen.** "Nexa" and a loading bar. While it shows, the grammar, the LL(1) table, the LR tables and the
    item sets of all four LR methods are built (the bar advances per step), so the compiler responds immediately.
    It stays at least 1.5 s, then fades into the dashboard.
-2. **Dashboard.** Two cards: **Learn Nexa** and **Open Compiler** (mouse or Tab + Enter).
+2. **Dashboard.** Three cards: **Learn Nexa**, **Open Compiler** and **Grammar Lab** (mouse or Tab + Enter).
 3. **Learn Nexa.** A language guide with 14 sections (program structure, types, variables, I/O, operators,
    operator precedence, conditions, loops, functions, arrays, academic commands, common mistakes). Keyword tables
    list Keyword | Meaning | Equivalent in C/Python | Example, and all 42 reserved words appear. Every section has
    an example; **Try it** opens it in the compiler. The search box filters keywords. The text lives in
    `nexa/ui/guide_content.py`; a test runs every example through LL(1) and LALR(1).
 4. **Compiler.** Editor, Lexical Analysis and Syntax Analysis panels (see the status table below).
+5. **Grammar Lab** (also from the compiler page's toolbar). See below.
 
 The app uses one white theme (`nexa/ui/style.qss` and `nexa/ui/theme.py`). It forces the Fusion style and a light
 palette, so it stays white when Windows is in dark mode. Code is coloured by `nexa/ui/highlighter.py`, which runs
@@ -56,9 +57,39 @@ python -m nexa grammar                                           # productions, 
 python -m nexa table                                             # LL(1) predictive table
 python -m nexa states --parser "CLR(1)" --state 12               # LR item sets with transitions (also --find TEXT)
 python -m nexa lr0-report                                        # LR(0) prefer-shift experiment -> docs/LR0_PREFER_SHIFT_RESULTS.md
+python -m nexa analyze --list                                    # Grammar Lab presets
+python -m nexa analyze --preset "Nexa original"                  # left recursion, non-determinism, ambiguity
+python -m nexa analyze --file my_grammar.txt --max-length 12     # any grammar in nexa_grammar.py notation
 ```
 
-## Status (milestone 2 + UI)
+## Grammar Lab
+
+Checks a grammar for left recursion, non-determinism and ambiguity. It works on the frozen grammar, on
+the original grammar from section 15 of the specification, on five textbook grammars, or on any grammar typed in
+the same notation as `nexa_grammar.py`. The code is `nexa/grammar/analysis.py` (pure Python) and
+`nexa/grammar/presets.py`. Every transformation works on a copy; `nexa_grammar.py` is never changed.
+
+| Check | How |
+|---|---|
+| Left recursion | Left-corner graph and its strongly connected components: direct, indirect and hidden (through a nullable prefix) cycles, each with its productions. Elimination uses the textbook algorithm (order the non-terminals, substitute, remove immediate left recursion), and every step is shown. |
+| Non-determinism | Alternatives with a literal common prefix, and FIRST/FIRST clashes that are not visible as a prefix. |
+| Left factoring | Repeatedly factors the longest prefix shared by two or more alternatives. A clash without a visible prefix is exposed by substituting the leading non-terminal, then factored. Every step is shown. |
+| Ambiguity | **UNAMBIGUOUS (proven)** only if the LL(1) or the CLR(1) table has no conflicts. Otherwise a bounded, time-limited search over leftmost derivations, shortest sentence first. **AMBIGUOUS** only with a sentence and two parse trees, both checked against the grammar. Otherwise **Possibly ambiguous … up to length N**, because ambiguity is undecidable in general. |
+| Make LL(1) | Remove left recursion, left factor, recompute FIRST/FOLLOW, build the LL(1) table and report any conflicts that remain. |
+
+Results for the two Nexa grammars:
+- **v2.1:** no left recursion, no non-determinism, proven unambiguous (it is LL(1)). Only LR(0) has conflicts (188).
+- **Section 15 original:** no left recursion either. It has two FIRST/FIRST clashes on `ID`: `STATEMENT` (assignment
+  vs call) and `FACTOR` (`ID` vs array access). It is CLR(1), so it is proven unambiguous. The make-LL(1) pipeline
+  turns it into an LL(1) grammar.
+
+| Summary (original spec) | Ambiguity (ambiguous expression) |
+|---|---|
+| ![summary](docs/screenshots/p_lab_summary_original.png) | ![ambiguity](docs/screenshots/t_lab_ambiguity.png) |
+| **Left recursion (indirect)** | **Transformed (left-recursive expression)** |
+| ![left recursion](docs/screenshots/r_lab_left_recursion.png) | ![transformed](docs/screenshots/v_lab_transformed.png) |
+
+## Status (milestone 2 + UI + Grammar Lab)
 
 | Area | Status |
 |---|---|
@@ -69,6 +100,7 @@ python -m nexa lr0-report                                        # LR(0) prefer-
 | SLR(1) / CLR(1) / LALR(1) | Item sets, ACTION/GOTO tables, shift-reduce driver with stack trace and parse tree. **Working**; trees are identical to LL(1) on every example. |
 | LR(0) | Same driver. Grammar v2.1 has 188 LR(0) conflicts, so it **stops with a GRAMMAR error at the first conflict**. An optional, clearly labelled "prefer shift" demo mode exists for comparison. |
 | Desktop UI | Splash, dashboard, Learn Nexa guide and compiler page in a white theme. Compiler page: editor with line numbers, syntax highlighting and sample programs; live Tokens (table or stream view), lexical errors and lexer DFA; parser selector with tabs for Grammar, FIRST / FOLLOW, LR States, parsing table, Stack Trace, Parse Tree and Conflicts |
+| Grammar Lab | Left recursion, non-determinism, left factoring, ambiguity and make-LL(1) on any grammar, in the GUI and with `python -m nexa analyze` |
 | Semantic analysis, interpreter, academic dataset | Later milestones |
 
 ## Parser compatibility of grammar v2.1
