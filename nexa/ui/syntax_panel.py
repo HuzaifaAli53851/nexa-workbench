@@ -138,6 +138,13 @@ class SyntaxPanel(QWidget):
         self.tree.setHeaderLabels(["Parse tree", "Line:Col"])
         self.tree.setColumnWidth(0, 480)
 
+        # AST: only shown after an ACCEPTED parse (see _set_result_tabs)
+        self.ast_tree = QTreeWidget()
+        self.ast_tree.setHeaderLabels(["Abstract syntax tree", "Line:Col"])
+        self.ast_tree.setColumnWidth(0, 420)
+        self.ast_tree.setToolTip("Double-click a node to jump to it in the editor")
+        self.ast_tree.itemDoubleClicked.connect(self._ast_jump)
+
         self.conflict_caption = _big_label(size=11)
         self.conflict_view = make_table_view()
         self.conflict_view.setWordWrap(True)
@@ -305,6 +312,48 @@ class SyntaxPanel(QWidget):
             self.trace_view.setColumnWidth(col, width)
         if parse.tree is not None:
             self._fill_tree(parse.tree, partial=not parse.accepted)
+        self._set_result_tabs(result)
+
+    # tabs that exist only after an ACCEPTED parse, inserted after "Parse Tree"
+    def _result_tabs(self) -> list[tuple[QWidget, str]]:
+        return [(self.ast_tree, "AST")]
+
+    def _set_result_tabs(self, result: wb.RunResult) -> None:
+        show = result.ast is not None
+        for w, title in self._result_tabs():
+            i = self.tabs.indexOf(w)
+            if show and i < 0:
+                titles = self.tab_titles()
+                after = max(titles.index("Parse Tree"),
+                            *(self.tabs.indexOf(x) for x, _ in self._result_tabs()))
+                self.tabs.insertTab(after + 1, w, title)
+            elif not show and i >= 0:
+                self.tabs.removeTab(i)
+        self.ast_tree.clear()
+        if show:
+            self._fill_ast(result.ast)
+
+    def _fill_ast(self, program) -> None:
+        navy, muted = QColor(theme.PRIMARY), QColor(theme.MUTED)
+
+        def add(parent, node, role: str):
+            item = QTreeWidgetItem([(f"{role}: " if role else "") + node.summary(), f"{node.line}:{node.col}"])
+            item.setData(0, Qt.UserRole, (node.line, node.col))
+            item.setForeground(0, navy)
+            item.setForeground(1, muted)
+            if isinstance(parent, QTreeWidgetItem):
+                parent.addChild(item)
+            else:
+                parent.addTopLevelItem(item)
+            for r, c in node.children():
+                add(item, c, r)
+
+        add(self.ast_tree, program, "")
+        self.ast_tree.expandAll()
+
+    def _ast_jump(self, item, _col) -> None:
+        line, col = item.data(0, Qt.UserRole)
+        self.jump_requested.emit(line, col)
 
     def _fill_tree(self, root, partial: bool) -> None:
         def add(parent_item, node):

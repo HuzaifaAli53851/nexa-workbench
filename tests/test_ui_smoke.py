@@ -145,7 +145,7 @@ def test_ll1_accepts_basic_example(win):
     assert win.syntax.stack.currentIndex() == 2
     assert win.syntax.status_label.text().startswith("ACCEPTED")
     assert win.syntax.tab_titles() == ["Grammar", "FIRST / FOLLOW", "LL(1) Parsing Table",
-                                       "Stack Trace", "Parse Tree", "Conflicts (0)"]
+                                       "Stack Trace", "Parse Tree", "AST", "Conflicts (0)"]
     assert win.syntax.trace_view.model().rows[-1][3] == "Accept"
     assert win.syntax.tree.topLevelItemCount() == 1
 
@@ -346,3 +346,17 @@ def test_click_in_stream_shows_dfa_path(win):
     lex.stream_view.setTextCursor(cur)
     assert lex.dfa.path == ["S0", "SID", "SID", "SID"]
     assert lex.path_label.text() == "age: S0 -> SID x3 -> accept ID"
+
+
+def test_ast_tab_only_after_an_accepted_parse(win):
+    select_parser(win, "LALR(1)")
+    win.load_file(EXAMPLES / "03_array_function.nx")
+    syn = win.syntax
+    titles = syn.tab_titles()
+    assert titles.index("AST") == titles.index("Parse Tree") + 1
+    top = syn.ast_tree.topLevelItem(0)
+    assert top.text(0) == "Program" and top.child(0).text(0) == "items[0]: FunctionDecl NUM SUM_TWO"
+    assert top.child(0).text(1) == "3:1"
+    win.editor.setPlainText("BEGIN\nNUM x := 5 - 3/\nFINISH")
+    win.refresh()
+    assert "AST" not in syn.tab_titles()

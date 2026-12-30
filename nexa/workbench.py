@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from . import ast_nodes
+from .ast_builder import build_ast
 from .errors import Diagnostic
 from .grammar.grammar import Grammar, nexa_grammar
 from .lexer import LexResult, tokenize
@@ -66,6 +68,7 @@ class RunResult:
     parse: ParseResult | None = None
     diagnostics: list[Diagnostic] = field(default_factory=list)
     prefer_shift: bool = False      # LR(0) demo mode: shift/reduce cells resolved by shifting
+    ast: ast_nodes.Program | None = None   # built from the parse tree when the parse is ACCEPTED
 
     @property
     def accepted(self) -> bool:
@@ -91,6 +94,9 @@ def run(source: str, method: str = "LL(1)", prefer_shift: bool = False) -> RunRe
         res.parse = lr_parse(lex.tokens, lr_tables()[method], prefer_shift=prefer_shift)
     if res.parse.error:
         res.diagnostics.append(res.parse.error)
+    elif res.parse.accepted and not prefer_shift:
+        # the prefer-shift demo is not a real parse, so it gets no AST
+        res.ast = build_ast(res.parse.tree)
     return res
 
 

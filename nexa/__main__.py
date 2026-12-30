@@ -12,6 +12,7 @@ Examples
   python -m nexa states --parser "SLR(1)" [--state N] [--find TEXT]   # LR item sets + transitions
   python -m nexa dfa [examples/01_basic.nx]               # lexer DFA edges (+ path per lexeme)
   python -m nexa lr0-report [--out FILE]   # LR(0) prefer-shift experiment -> docs/LR0_PREFER_SHIFT_RESULTS.md
+  python -m nexa ast examples/03_array_function.nx [--parser "LALR(1)"]   # abstract syntax tree
   python -m nexa analyze --list            # Grammar Lab presets
   python -m nexa analyze [--preset NAME | --file grammar.txt] [--max-length N] [--time-limit S]
 """
@@ -179,6 +180,19 @@ def cmd_dfa(args) -> int:
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
+def cmd_ast(args) -> int:
+    result = wb.run(_read(args.file), args.parser)
+    for d in result.diagnostics:
+        print(d)
+    if result.ast is None:
+        print("No AST: the program was not accepted.")
+        return 1
+    _hr(f"AST  (from the {args.parser} parse tree; ...Tail chains folded left to right)")
+    print(result.ast.render())
+    print(f"\n{sum(1 for _ in result.ast.walk())} AST nodes.")
+    return 0
+
+
 def cmd_analyze(args) -> int:
     """Grammar Lab: left recursion, non-determinism, ambiguity (same report as the GUI page)."""
     from .grammar.analysis import GrammarTextError, format_report
@@ -258,6 +272,10 @@ def main(argv=None) -> int:
     lr0 = sub.add_parser("lr0-report", help="LR(0) prefer-shift experiment on every example; writes a Markdown report")
     lr0.add_argument("--out", help="output file (default: docs/LR0_PREFER_SHIFT_RESULTS.md)")
     lr0.set_defaults(func=cmd_lr0_report)
+    at = sub.add_parser("ast", help="print the abstract syntax tree of an accepted program")
+    at.add_argument("file")
+    at.add_argument("--parser", default="LL(1)", choices=[m for m in wb.PARSER_METHODS if m != "LR(0)"])
+    at.set_defaults(func=cmd_ast)
     an = sub.add_parser("analyze", help="Grammar Lab: left recursion, non-determinism and ambiguity")
     src = an.add_mutually_exclusive_group()
     src.add_argument("--preset", help="a preset name, or a unique part of it (default: the current grammar)")
