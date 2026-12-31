@@ -132,7 +132,7 @@ def test_evaluation_order_is_depth_first_left_to_right():
     line = next(s.text() for s in ann.steps if s.node.symbol == "ArithTail" and s.attr == "inh"
                 and str(s.value) == "t1")
     assert re.match(r"#\d+\s+ArithTail\.inh = t1   \(rule: ArithTail -> SUBTRACT Term ArithTail1: "
-                    r"ArithTail1\.inh = new Temp\(\)", line), line
+                    r"ArithTail1\.inh = t = new Temp\(\)", line), line
 
 
 def test_annotated_tree_text_filters():
@@ -365,7 +365,7 @@ def test_cli_sdd(capsys):
     assert main(["sdd"]) == 0
     out = capsys.readouterr().out
     assert "(112 of 112 productions)" in out
-    assert "ArithTail -> ADD Term ArithTail1" in out and "[I] ArithTail1.inh = new Temp()" in out
+    assert "ArithTail -> ADD Term ArithTail1" in out and "[I] ArithTail1.inh = t = new Temp(); gen(t '=' ArithTail.inh.addr '+' Term.addr)" in out
     assert main(["sdd", "--find", "ElsePart"]) == 0
     out = capsys.readouterr().out
     assert "ElsePart -> OTHERWISE Block" in out and "ArithTail" not in out
@@ -387,7 +387,7 @@ def test_cli_tac(capsys):
     f = str(ROOT / "examples" / "05_loops.nx")
     assert main(["tac", f, "--run", "--input", "5"]) == 0
     out = capsys.readouterr().out
-    assert "THREE-ADDRESS CODE  (40 instructions" in out and "// line 19" in out
+    assert "THREE-ADDRESS CODE  (40 instructions, 10 temporaries, 15 labels)" in out and "// line 19: DEC ratio := -2.5 MULTIPLY (x DIVIDE 4)/" in out
     assert out.rstrip().endswith("7\n-2.5")
     assert main(["tac", str(ROOT / "examples" / "invalid" / "type_errors.nx")]) == 1
     assert "Not generated: fix the 21 semantic / type errors first" in capsys.readouterr().out

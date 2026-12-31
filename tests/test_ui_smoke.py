@@ -401,12 +401,13 @@ def test_phase_3_without_a_parser_says_choose_one(win):
     assert sem.header.status.text() == "No parser chosen"
 
 
-def test_phase_3_coming_soon_tabs_are_disabled(win):
-    from nexa.ui.phases import COMING_SOON
+def test_phase_3_has_the_six_tabs(win):
+    select_parser(win, "LL(1)")
+    win.load_file(EXAMPLES / "01_basic.nx")
     sem = win.semantic
-    titles = sem.tab_titles()
-    assert titles[3:] == [f"Annotated Parse Tree ({COMING_SOON})", f"Three-Address Code ({COMING_SOON})"]
-    assert [sem.tabs.isTabEnabled(i) for i in range(5)] == [True, True, True, False, False]
+    assert sem.tab_titles()[:2] == ["AST", "Symbol Table"]
+    assert sem.tab_titles()[3:] == ["SDD Rules", "Annotated Parse Tree", "Three-Address Code"]
+    assert all(sem.tabs.isTabEnabled(i) for i in range(6))
 
 
 def test_symbol_table_tab_scopes_rows_and_highlights(win):
@@ -414,7 +415,7 @@ def test_symbol_table_tab_scopes_rows_and_highlights(win):
     win.load_file(EXAMPLES / "03_array_function.nx")
     sem = win.semantic
     assert win.syntax.status_label.text() == "ACCEPTED   (CLR(1))"
-    assert sem.header.status.text() == "0 semantic errors, 0 warnings   (CLR(1))"
+    assert sem.header.status.text() == "0 semantic errors, 0 warnings; 24 TAC instructions   (CLR(1))"
     titles = sem.tab_titles()
     assert titles.index("Symbol Table") == titles.index("AST") + 1
     view = sem.symbol_view
@@ -455,7 +456,7 @@ def test_semantic_errors_in_status_and_error_list(win):
     assert win.editor.textCursor().blockNumber() + 1 == 5
     win.editor.setPlainText("BEGIN\nNUM x := 1/\nCHECK (TRUE) { NUM x := 2/ }\nFINISH")
     win.refresh()
-    assert sem.header.status.text() == "0 semantic errors, 1 warning   (LL(1))"
+    assert sem.header.status.text() == "0 semantic errors, 1 warning; 3 TAC instructions   (LL(1))"
     assert sem.tabs.tabBar().tabData(sem.ERRORS_TAB) == "warn"
 
 
@@ -949,3 +950,130 @@ def test_every_page_fits_the_screen_with_the_sidebar_open(win, size):
     QApplication.processEvents()
     view = win.semantic.errors_view
     assert view.viewport().height() / view.verticalHeader().defaultSectionSize() >= 8
+
+
+# ---------------------------------------------------------------- phase 3: SDD Rules, Annotated Parse Tree, TAC
+def test_sdd_rules_tab_lists_every_production_and_searches(win):
+    select_parser(win, "LL(1)")
+    win.load_file(EXAMPLES / "02_condition.nx")
+    view = win.semantic.sdd_view
+    m = view.table.model()
+    assert m.rowCount() == 112 and view.count.text() == "112 productions"
+    assert [m.headerData(c, Qt.Horizontal) for c in range(3)] == ["#", "Production", "Semantic rules"]
+    view.search.setText("ElsePart")
+    assert 0 < view.table.model().rowCount() < 112 and "of 112" in view.count.text()
+    assert all("elsepart" in (view.table.model().index(r, 1).data() + view.table.model().index(r, 2).data()).lower()
+               for r in range(view.table.model().rowCount()))
+    view.search.clear()
+
+
+def test_annotated_tree_tab_tree_details_and_sdd_highlight(win):
+    select_parser(win, "SLR(1)")
+    win.load_file(EXAMPLES / "02_condition.nx")
+    sem = win.semantic
+    assert not sem.annotated_tab.blocked and sem.tab_titles()[4] == "Annotated Parse Tree"
+    view = sem.annotated_view
+    assert view.views.tabText(2).startswith("Evaluation order (")
+    # find an ArithTail that adds: its attributes are in the Attributes column
+    node = next(n for n in sem.annotation.root.walk() if n.symbol == "ArithTail" and n.entry.production.rhs)
+    item = view.items[node.uid]
+    assert item.text(1) == "inh=marks, syn=t1"
+    view.tree.setCurrentItem(item)
+    html_text = view.details.toHtml()
+    assert "ArithTail -&gt; ADD Term ArithTail1" in html_text and "(inherited)" in html_text
+    # the production of the selected node is highlighted in SDD Rules, and its line in the editor
+    assert sem.sdd_view.highlighted is node.entry
+    assert win.editor.textCursor().blockNumber() + 1 == node.line == 5
+    # filters
+    n_all = len(view.items)
+    view.only_attrs.setChecked(True)
+    assert len(view.items) < n_all
+    assert not any(n.is_epsilon for uid, n in view.nodes.items() if uid in view.items)
+    view.only_attrs.setChecked(False)
+
+
+def test_annotated_tree_diagram_and_order(win, tmp_path):
+    select_parser(win, "LL(1)")
+    win.load_file(EXAMPLES / "01_basic.nx")
+    view = win.semantic.annotated_view
+    win.show_phase(3)
+    win.semantic.show_tab(win.semantic.ANNOTATED_TAB)
+    view.views.setCurrentIndex(view.DIAGRAM)
+    QApplication.processEvents()
+    assert view.diagram.boxes and not any(b.isHidden() for b in view.diagram_buttons)
+    assert view.diagram.height() >= 400
+    out = tmp_path / "tree.png"
+    assert view.diagram.export_png(str(out)) and out.stat().st_size > 1000
+    # clicking a box selects the node everywhere
+    node = next(n for n in win.semantic.annotation.root.walk() if n.symbol == "VarInit")
+    view.diagram.boxes[node.uid].setSelected(True)
+    assert view.tree.currentItem() is view.items[node.uid]
+    view.views.setCurrentIndex(view.ORDER)
+    m = view.order.model()
+    assert m.rowCount() == len(win.semantic.annotation.steps)
+    assert [m.index(0, c).data() for c in range(4)] == ["1", "BEGIN", "lexeme", "BEGIN"]
+    view.views.setCurrentIndex(view.TREE)
+
+
+def test_tac_tab_groups_by_line_and_follows_the_cursor(win, tmp_path):
+    select_parser(win, "LALR(1)")
+    win.load_file(EXAMPLES / "02_condition.nx")
+    sem = win.semantic
+    tv = sem.tac_view
+    instrs = [i.text(2) for i in tv.instruction_items()]
+    assert instrs[:4] == ["marks = 85", "bonus = 5", "t1 = marks + bonus", "total = t1"]
+    heads = [tv.tree.topLevelItem(i).text(0) for i in range(tv.tree.topLevelItemCount())
+             if not tv.tree.topLevelItem(i).text(2)]
+    assert heads[0] == "line 3:  NUM marks := 85/" and "line 5:  NUM total := marks ADD bonus/" in heads
+    assert tv.info.text().startswith("15 instructions, 1 temporary, 6 labels")
+    # the editor cursor on line 6 (CHECK) selects its jumps
+    win.go_to_source(6, 1)
+    assert tv.selected_lines() == [6] and len(tv.tree.selectedItems()) == 4
+    # clicking an instruction moves the editor to its line
+    item = next(i for i in tv.instruction_items() if i.text(2) == 'print "Good"')
+    tv._clicked(item)
+    assert win.editor.textCursor().blockNumber() + 1 == 12
+    tv.copy()
+    assert QApplication.clipboard().text().splitlines()[2].strip().startswith("1")
+    out = tmp_path / "p.tac.txt"
+    tv.export(str(out))
+    assert "if total >= 90 goto L1" in out.read_text(encoding="utf-8")
+    assert "Three-Address Code" in sem.tab_titles()[5]
+    assert "TAC instructions" in sem.header.status.text()
+
+
+def test_tac_and_annotated_tabs_say_why_when_there_are_errors(win):
+    select_parser(win, "LL(1)")
+    win.load_file(EXAMPLES / "invalid" / "type_errors.nx")
+    sem = win.semantic
+    assert sem.annotated_tab.blocked and sem.tac_tab.blocked
+    assert "fix the 21 semantic / type errors first" in sem.tac_tab.reason.text()
+    assert sem.tab_titles()[5] == "Three-Address Code" and "21 semantic / type errors" in sem.tabs.tabToolTip(5)
+    assert win.phase_status[3].badge == "✗ 21"
+    assert sem.sdd_view.table.model().rowCount() == 112         # the SDD itself does not depend on the program
+
+
+def test_1366x768_phase_3_ir_tabs_are_readable(win):
+    select_parser(win, "LL(1)")
+    win.load_file(EXAMPLES / "05_loops.nx")
+    win.show_phase(3)
+    at_laptop_size(win)
+    sem = win.semantic
+    sem.show_tab(sem.TAC_TAB)
+    QApplication.processEvents()
+    tv = sem.tac_view.tree
+    row = tv.visualItemRect(tv.topLevelItem(1)).height()
+    assert tv.viewport().height() >= 8 * row
+    sem.show_tab(sem.ANNOTATED_TAB)
+    view = sem.annotated_view
+    view.views.setCurrentIndex(view.DIAGRAM)
+    QApplication.processEvents()
+    assert view.diagram.height() >= 400
+    view.views.setCurrentIndex(view.ORDER)
+    QApplication.processEvents()
+    assert view.order.viewport().height() >= 8 * view.order.verticalHeader().defaultSectionSize()
+    view.views.setCurrentIndex(view.TREE)
+    sem.show_tab(sem.SDD_TAB)
+    QApplication.processEvents()
+    assert sem.sdd_view.table.viewport().height() >= 8 * sem.sdd_view.table.verticalHeader().defaultSectionSize()
+    assert (win.width(), win.height()) == (1366, 768)

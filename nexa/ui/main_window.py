@@ -304,6 +304,9 @@ class MainWindow(QMainWindow):
         self.semantic = SemanticPanel()
         self.semantic.jump_requested.connect(self.go_to_source)
         self.semantic.symbol_picked.connect(self._symbol_picked)
+        self.semantic.line_picked.connect(self.go_to_source)
+        self.editor.cursorPositionChanged.connect(
+            lambda: self.semantic.cursor_line(self.editor.textCursor().blockNumber() + 1))
         self.phase_pages: dict[int, QWidget] = {1: self.lexical, 2: self.syntax, 3: self.semantic}
         for ph in PHASES[3:]:
             self.phase_pages[ph.number] = ComingSoonPage(ph)
@@ -364,7 +367,8 @@ class MainWindow(QMainWindow):
         self.lexical.update_lex(result.lex)
         self.lexical.set_source(source)
         self.syntax.show_result(result if method else None)
-        self.semantic.show_result(result if method else None, self.phase_status[3])
+        self.semantic.show_result(result if method else None, self.phase_status[3], source,
+                                  self.file_label.full_text)
         lines = [d.line for d in result.lex.errors if d.line]
         if result.parse is not None and result.parse.error is not None:
             lines.append(result.parse.error.line)

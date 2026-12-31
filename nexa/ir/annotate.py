@@ -69,6 +69,43 @@ class ANode:
     def attr_text(self) -> str:
         return ", ".join(f"{k}={v}" for k, v in self.shown_attrs())
 
+    @property
+    def has_semantic_attrs(self) -> bool:
+        """False for ε, keywords and punctuation (only a lexeme) and nodes whose attributes are all empty."""
+        if self.is_epsilon:
+            return False
+        if self.is_terminal:
+            return self.symbol in VALUE_TERMINALS
+        return bool(self.shown_attrs())
+
+    def shown_children(self, hide_epsilon: bool = False, only_with_attrs: bool = False) -> list["ANode"]:
+        """The children a filtered view shows; a hidden node's own children move up in its place."""
+        out: list[ANode] = []
+        for c in self.children:
+            if hide_epsilon and c.is_epsilon:
+                continue
+            if only_with_attrs and not c.has_semantic_attrs:
+                out.extend(c.shown_children(hide_epsilon, only_with_attrs))
+            else:
+                out.append(c)
+        return out
+
+    def details(self) -> list[tuple[str, str, str, str]]:
+        """(attribute, value, kind, rule) for every attribute: kind S / I / local / lexer / table."""
+        out = []
+        for k, v in self.attrs.items():
+            if k in self.rule_of:
+                entry, rule = self.rule_of[k]
+                out.append((k, fmt(v), rule.kind, f"{entry.head}:  {rule.text}"))
+            elif k == "entry":
+                out.append((k, fmt(v), "table", "symbol table: top.get(id.lexeme)"))
+            else:
+                out.append((k, fmt(v), "lexer", "from the lexer"))
+        return out
+
+
+VALUE_TERMINALS = {"ID", "INT_LIT", "DEC_LIT", "STR_LIT", "CHAR_LIT", "TRUE", "FALSE"}
+
 
 def fmt(v) -> str:
     """An attribute value as text: t3, L2, marks, 85, (a > 0) ALL (b > 0), 4 instr ..."""
@@ -266,17 +303,11 @@ class Annotation:
         lines: list[str] = []
 
         def walk(n: ANode, prefix: str, last: bool, root: bool) -> None:
-            if hide_epsilon and n.is_epsilon:
-                return
             text = n.attr_text()
-            shown = not only_with_attrs or text or root
-            if shown:
-                label = n.label + (f"   [{text}]" if text else "")
-                lines.append(label if root else prefix + ("└── " if last else "├── ") + label)
-            kids = [c for c in n.children if not (hide_epsilon and c.is_epsilon)]
+            label = n.label + (f"   [{text}]" if text else "")
+            lines.append(label if root else prefix + ("└── " if last else "├── ") + label)
+            kids = n.shown_children(hide_epsilon, only_with_attrs)
             child_prefix = "" if root else prefix + ("    " if last else "│   ")
-            if not shown:
-                child_prefix = prefix
             for i, c in enumerate(kids):
                 walk(c, child_prefix, i == len(kids) - 1, False)
 

@@ -159,6 +159,19 @@ class TacProgram:
     temps: int = 0                    # how many temporaries the code uses
 
     @property
+    def size(self) -> int:
+        """Number of instructions (label placements are not instructions)."""
+        return sum(1 for x in self.instrs if x.op != "label")
+
+    @property
+    def summary(self) -> str:
+        t = self.temps
+        n = self.size
+        labels = sum(1 for x in self.instrs if x.op == "label")
+        return (f"{n} instruction{'s' if n != 1 else ''}, {t} temporar{'ies' if t != 1 else 'y'}, "
+                f"{labels} label{'s' if labels != 1 else ''}")
+
+    @property
     def main_end(self) -> int:
         """Index of the first `func` (the main program runs up to here)."""
         return next((i for i, x in enumerate(self.instrs) if x.op == "func"), len(self.instrs))
@@ -184,7 +197,8 @@ class TacProgram:
         return "\n".join(self.listing())
 
     def rows(self) -> list[tuple[int, str, str, int]]:
-        """(number, labels, instruction, source line) for tables; label placements are merged."""
+        """(number, labels, instruction, source line) for tables; label placements are merged into the
+        instruction they mark. A label at the very end gets a row of its own with number 0."""
         out, pending, k = [], [], 0
         for x in self.instrs:
             if x.op == "label":
@@ -194,7 +208,7 @@ class TacProgram:
             out.append((k, " ".join(pending), str(x), x.line))
             pending = []
         if pending:
-            out.append((k + 1, " ".join(pending), "", self.instrs[-1].line if self.instrs else 0))
+            out.append((0, " ".join(pending), "", self.instrs[-1].line if self.instrs else 0))
         return out
 
 

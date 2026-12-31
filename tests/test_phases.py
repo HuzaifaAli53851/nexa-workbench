@@ -19,7 +19,7 @@ def test_six_phases_in_order_and_4_to_6_are_coming_soon():
         "TAC Forms & Backpatching", "Code Optimization", "Code Generation"]
     assert [p.number for p in PHASES] == [1, 2, 3, 4, 5, 6]
     assert [p.available for p in PHASES] == [True, True, True, False, False, False]
-    assert phase(3).coming_tabs == ("Annotated Parse Tree", "Three-Address Code")
+    assert phase(3).coming_tabs == ()          # SDD Rules, Annotated Parse Tree and TAC are built
     assert [p.glyph for p in PHASES] == list("①②③④⑤⑥")
     assert [t.name for t in TOOLS] == ["Grammar Lab", "DFA Simulator"]
 

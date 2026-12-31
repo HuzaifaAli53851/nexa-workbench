@@ -1,9 +1,11 @@
 """Phase 3 page: Semantic Analysis & Intermediate Code.
 
 Needs an ACCEPTED parse from the parser chosen in the options row; otherwise the page says why.
-Tabs: AST | Symbol Table | Semantic Errors (n) | Annotated Parse Tree (Coming soon) |
-Three-Address Code (Coming soon). Display only: the AST, the symbol table and the SEMANTIC
-diagnostics come from nexa/ast_builder.py and nexa/semantic/ through workbench.run().
+Tabs: AST | Symbol Table | Semantic Errors (n) | SDD Rules | Annotated Parse Tree | Three-Address Code.
+Display only: the AST, the symbol table and the SEMANTIC diagnostics come from nexa/ast_builder.py
+and nexa/semantic/ through workbench.run(); the SDD, the annotated parse tree and the TAC from
+nexa/ir/ through workbench.annotate_program(). The last two need an error-free program; otherwise
+their tab says why.
 """
 from __future__ import annotations
 
@@ -13,6 +15,7 @@ from PySide6.QtWidgets import QLabel, QStackedWidget, QTabWidget, QTreeWidget, Q
 
 from .. import workbench as wb
 from . import theme
+from .ir_views import AnnotatedTreeView, Blockable, SddRulesView, TacView
 from .phase_pages import PhaseHeader, coming_soon_tab, mark_tab
 from .phases import COMING_SOON, phase
 from .symbol_table_view import SymbolTableView
@@ -25,7 +28,9 @@ class SemanticPanel(QWidget):
     jump_requested = Signal(int, int)
     symbol_picked = Signal(list)          # (line, col, length) spans to highlight in the editor
 
-    AST_TAB, SYMBOLS_TAB, ERRORS_TAB = 0, 1, 2
+    line_picked = Signal(int)             # a TAC instruction was clicked: highlight its source line
+
+    AST_TAB, SYMBOLS_TAB, ERRORS_TAB, SDD_TAB, ANNOTATED_TAB, TAC_TAB = range(6)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -56,6 +61,18 @@ class SemanticPanel(QWidget):
         self.tabs.addTab(self.ast_tree, "AST")
         self.tabs.addTab(self.symbol_view, "Symbol Table")
         self.tabs.addTab(self.errors_view, "Semantic Errors (0)")
+        self.sdd_view = SddRulesView()
+        self.annotated_view = AnnotatedTreeView()
+        self.annotated_view.node_selected.connect(self._node_selected)
+        self.tac_view = TacView()
+        self.tac_view.line_picked.connect(self.line_picked)
+        self.annotated_tab = Blockable(self.annotated_view)
+        self.tac_tab = Blockable(self.tac_view)
+        self.tabs.addTab(self.sdd_view, "SDD Rules")
+        self.tabs.addTab(self.annotated_tab, "Annotated Parse Tree")
+        self.tabs.addTab(self.tac_tab, "Three-Address Code")
+        self.annotation = None
+        self.source = ""
         for name in ph.coming_tabs:                      # not built yet: visible, greyed, not selectable
             i = self.tabs.addTab(coming_soon_tab(name, ph), f"{name} ({COMING_SOON})")
             self.tabs.setTabEnabled(i, False)
@@ -80,8 +97,11 @@ class SemanticPanel(QWidget):
         self.tabs.setCurrentIndex(index)
 
     # ---------------------------------------------------------------- results
-    def show_result(self, result: wb.RunResult | None, status: wb.PhaseStatus) -> None:
-        """status: workbench.phase_status(result)[3] (the same text as the phase bar's tooltip)."""
+    def show_result(self, result: wb.RunResult | None, status: wb.PhaseStatus, source: str = "",
+                    title: str = "") -> None:
+        """status: workbench.phase_status(result)[3] (the same text as the phase bar's tooltip);
+        source: the editor text (the TAC tab shows each instruction's source line)."""
+        self.source = source
         sem = result.semantic if result is not None else None
         if sem is None or result.ast is None:
             self.stack.setCurrentIndex(0)
@@ -97,6 +117,7 @@ class SemanticPanel(QWidget):
             self.ast_tree.clear()
             self.symbol_view.set_result(None)
             self.diagnostics = []
+            self._show_ir(None, "", title)
             return
         self.stack.setCurrentIndex(1)
         self.header.set_status(f"{status.note}   ({result.method})",
@@ -114,6 +135,33 @@ class SemanticPanel(QWidget):
         n_err, n_warn = len(sem.errors), len(sem.warnings)
         mark_tab(self.tabs, self.ERRORS_TAB, "Semantic Errors", n_err + n_warn,
                  "error" if n_err else ("warn" if n_warn else ""))
+        self._show_ir(result, source, title)
+        if self.annotation is not None:
+            prog = self.annotation.tac
+            self.header.set_status(f"{status.note}; {prog.size} TAC instructions   ({result.method})",
+                                   "warn" if sem.warnings else "ok")
+
+    def _show_ir(self, result, source: str, title: str) -> None:
+        why = wb.ir_blocker(result) if result is not None else "Not generated: the program was not analysed."
+        self.annotation = wb.annotate_program(result) if why is None else None
+        self.annotated_tab.block(why)
+        self.tac_tab.block(why)
+        self.annotated_view.set_annotation(self.annotation)
+        self.tac_view.set_program(self.annotation.tac if self.annotation else None, source, title)
+        self.sdd_view.highlight(None)
+        for i in (self.ANNOTATED_TAB, self.TAC_TAB):
+            self.tabs.setTabToolTip(i, why or "")             # the tab itself also says why
+
+    def _node_selected(self, node) -> None:
+        """An annotated node was clicked: highlight its production in SDD Rules and its source line."""
+        self.sdd_view.highlight(node.entry)
+        if node.line:
+            self.line_picked.emit(node.line)
+
+    def cursor_line(self, line: int) -> None:
+        """The editor cursor moved: select that line's instructions in the TAC tab."""
+        if self.annotation is not None:
+            self.tac_view.show_line(line)
 
     def _fill_ast(self, program) -> None:
         navy, muted = QColor(theme.PRIMARY), QColor(theme.MUTED)

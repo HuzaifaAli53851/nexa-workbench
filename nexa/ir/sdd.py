@@ -154,21 +154,55 @@ class Entry:
 
     @property
     def kinds_text(self) -> str:
-        s = sorted({r.target for r in self.rules if r.kind == "S"})
-        i = sorted({r.target for r in self.rules if r.kind == "I"})
-        loc = sorted({r.target for r in self.rules if r.kind == "local"})
+        """'S: ArithTail.syn; I: ArithTail1.inh'; several attributes of one symbol as Term.{addr, code}."""
         parts = []
-        if s:
-            parts.append("S: " + ", ".join(s))
-        if i:
-            parts.append("I: " + ", ".join(i))
-        if loc:
-            parts.append("local: " + ", ".join(loc))
+        for kind, name in (("S", "S"), ("I", "I"), ("local", "local")):
+            owners: dict[str, list[str]] = {}
+            for r in self.rules:
+                if r.kind == kind:
+                    owners.setdefault(r.owner, []).append(r.attr)
+            if not owners:
+                continue
+            names = []
+            for owner, attrs in owners.items():
+                attrs = sorted(set(attrs))
+                if not owner:
+                    names += attrs
+                elif len(attrs) == 1:
+                    names.append(f"{owner}.{attrs[0]}")
+                else:
+                    names.append(f"{owner}.{{{', '.join(attrs)}}}")
+            parts.append(f"{name}: " + ", ".join(names))
         return "; ".join(parts) or "-"
 
     @property
     def rules_text(self) -> str:
-        return "\n".join(r.text for r in self.rules) or "(no rules)"
+        """The rules, one per line. Rules that differ only in the attribute they copy
+        (Term.type = TermTail.syn.type, Term.val = TermTail.syn.val, ...) are shown as one line:
+        Term.a = TermTail.syn.a   (a = type, val, node, addr, code)."""
+        lines: list[str] = []
+        k = 0
+        rules = self.rules
+        while k < len(rules):
+            r = rules[k]
+            pattern = _pattern(r)
+            group = [r]
+            while k + len(group) < len(rules) and pattern is not None and _pattern(rules[k + len(group)]) == pattern:
+                group.append(rules[k + len(group)])
+            if len(group) > 2:
+                lines.append(f"{pattern}   (a = {', '.join(g.attr for g in group)})")
+            else:
+                lines += [g.text for g in group]
+            k += len(group)
+        return "\n".join(lines) or "(no rules)"
+
+
+def _pattern(r: Rule) -> str | None:
+    """'Term.a = TermTail.syn.a' for the rule 'Term.type = TermTail.syn.type' (None: not a copy rule)."""
+    a = r.attr
+    if r.kind != "S" or r.text.count(f".{a}") < 2:
+        return None
+    return r.text.replace(f".{a}", ".a")
 
 
 def textbook_names(p: Production) -> list[str]:
@@ -673,9 +707,8 @@ for _tail, _right, _words in (("ArithTail", "Term", ("ADD", "SUBTRACT")),
                               ("TermTail", "Unary", ("MULTIPLY", "DIVIDE", "MOD"))):
     for _w in _words:
         sdd(f"{_tail} -> {_w} {_right} {_tail}",
-            I(f"{_tail}1.inh", f"{_tail}1.inh = new Temp() t, t.type = max({_tail}.inh.type, {_right}.type); "
-                               f"code: {_tail}.inh.code || {_right}.code || widen(...) || gen(t '=' {_tail}.inh.addr "
-                               f"'{BIN_SYMBOL[_w]}' {_right}.addr)   (Fig. 6.27; left associative)",
+            I(f"{_tail}1.inh", f"{_tail}1.inh = t = new Temp(); gen(t '=' {_tail}.inh.addr '{BIN_SYMBOL[_w]}' "
+                               f"{_right}.addr)   (t.type = max of the two, operands widened: Fig. 6.27)",
               (lambda tail, right, w: lambda p: binary(w, p(f"{tail}.inh"), operand(p, right), p))(_tail, _right, _w)),
             S(f"{_tail}.syn", f"{_tail}.syn = {_tail}1.syn", (lambda tail: lambda p: p(f"{tail}1.syn"))(_tail)))
     sdd(f"{_tail} -> ε",

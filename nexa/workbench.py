@@ -565,3 +565,32 @@ def sdd_text(find: str | None = None) -> str:
             out.append(f"         [{kind}] {r.text}")
         out.append(f"         attributes: {e.kinds_text}")
     return "\n".join(out)
+
+
+@dataclass
+class TacGroup:
+    """Consecutive instructions that come from one source line (Three-Address Code tab, `tac`)."""
+    line: int
+    source: str                                     # that line of the program, stripped
+    rows: list[tuple[int, str, str, int]]           # (number, labels, instruction, line)
+
+
+def tac_groups(program, source: str) -> list[TacGroup]:
+    src = source.splitlines()
+    groups: list[TacGroup] = []
+    for row in program.rows():
+        line = row[3]
+        if not groups or groups[-1].line != line:
+            text = src[line - 1].strip() if 0 < line <= len(src) else ""
+            groups.append(TacGroup(line, text, []))
+        groups[-1].rows.append(row)
+    return groups
+
+
+def tac_export_text(program, source: str, title: str = "") -> str:
+    """The Three-Address Code tab's Copy / Export .txt text (the `tac` command prints the same lines)."""
+    out = [f"// three-address code{(' of ' + title) if title else ''}  ({program.summary})"]
+    for g in tac_groups(program, source):
+        out.append(f"        // line {g.line}: {g.source}")
+        out += [f"  {k or '':>4}  {labels:<8}{instr}".rstrip() for k, labels, instr, _ in g.rows]
+    return "\n".join(out)

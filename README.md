@@ -139,7 +139,7 @@ exist yet and show "Coming soon" with one line on what they will do.
 |---|---|---|
 | ① | Lexical Analysis | Tokens (Table / Stream) · Errors (n) · DFA Diagram · Line Summary · **Open DFA Simulator ▶** |
 | ② | Syntax Analysis | Grammar · FIRST / FOLLOW · Parsing Table · LR States (LR only) · Stack Trace · Parse Tree · Conflicts (n) · **Open Grammar Lab ▶** |
-| ③ | Semantic Analysis & Intermediate Code | AST · Symbol Table · Semantic Errors (n) · Annotated Parse Tree *(coming soon)* · Three-Address Code *(coming soon)* |
+| ③ | Semantic Analysis & Intermediate Code | AST (with types) · Symbol Table (+ Width, Offset) · Semantic Errors (n) · SDD Rules · Annotated Parse Tree · Three-Address Code |
 | ④ | TAC Forms & Backpatching | coming soon: quadruples, triples, indirect triples, backpatching |
 | ⑤ | Code Optimization | coming soon: basic blocks, flow graph, loop detection, optimized TAC |
 | ⑥ | Code Generation | coming soon (to be confirmed) |
@@ -175,6 +175,49 @@ All screenshots at 1366 × 768:
 | ![lab](docs/screenshots/phase_7_grammar_lab.png) | ![error](docs/screenshots/sim_c_error_step.png) |
 | **Simulator: Line by line, inside a string** | **Simulator: Overall, crossing from line 3 to line 4** |
 | ![line by line](docs/screenshots/sim_a_line_by_line_mid_line.png) | ![overall](docs/screenshots/sim_b_overall_line_boundary.png) |
+
+## SDD, annotated parse tree and three-address code (phase 3)
+
+The method is the textbook's (Aho, Lam, Sethi, Ullman, *Compilers*, chapters 5 and 6):
+
+* **SDD Rules**: the syntax-directed definition of every one of the 112 productions (`nexa/ir/sdd.py`). For each
+  production it gives the semantic rules and which attributes are synthesized (S) or inherited (I). Synthesized
+  attributes are `.type .addr .code .val`. Inherited ones are `.inh` for the `...Tail` non-terminals (Fig. 5.13:
+  `Tail.inh` carries the left operand down and `Tail.syn` brings the result up, which keeps `a SUBTRACT b SUBTRACT c`
+  left associative), `.true .false` for conditions and `.next` for statements. The definition is L-attributed:
+  the evaluator refuses any rule that reads a right sibling. Search with the box. The production of the node
+  selected in the Annotated Parse Tree is highlighted.
+* **Annotated Parse Tree**: the parse tree of any of LL(1), SLR(1), CLR(1) and LALR(1); all four give the same
+  tree and the same code. Every node shows its attribute values. *Tree* lists them, and clicking a node shows
+  each attribute and the rule that set it. *Diagram* has zoom, Fit and Export PNG. *Evaluation order* lists
+  every step, depth first and left to right (inherited attributes before a child, synthesized ones after).
+  The filters hide ε nodes and nodes without attributes.
+* **Three-Address Code**: `x = y op z`, `x = (DEC) y`, `if x relop y goto L`, `param` / `call`, `x = y[i]` and the
+  other forms of section 6.2, grouped by source line. Clicking an instruction marks its line; moving the editor
+  cursor selects that line's instructions. Copy and Export .txt are available. The code is only generated for a
+  program without lexical, syntax, semantic or type errors; otherwise the tab says why.
+
+Decisions (agreed with the project owner):
+
+* Booleans are built as syntax-tree nodes, and the rule where they are used turns them into code (section
+  6.6.6). As a condition they become jumping code with short-circuit `ALL` / `ANY` / `NOT` (Fig. 6.37). As a
+  value (`FLAG f := x GT 0`, `SHOW`, arguments) they become jumping code that stores TRUE / FALSE. A FLAG variable
+  used as a condition gives `if f goto L` (section 6.2.1).
+* Temporaries and labels are numbered in the order they appear in the final code. A label that no jump uses
+  is not printed.
+* The academic commands run against a small fixed dataset (`nexa/ir/academic_data.py`).
+* SHOW prints NUM as `85`, DEC as `-5.0`, PRECISE as `125000.75`, FLAG as `TRUE` / `FALSE`, and TEXT / LETTER
+  without quotes.
+* Every valid example ends with an `// expected output:` block (and `// input:` where it reads input). The
+  tests run its TAC (`nexa/ir/tac_runner.py`) and compare.
+
+| SDD Rules (the selected node's production highlighted) | Annotated Parse Tree: Tree |
+|---|---|
+| ![sdd](docs/screenshots/phase3_a_sdd_rules.png) | ![tree](docs/screenshots/phase3_b_annotated_tree.png) |
+| **Annotated Parse Tree: Diagram** | **Annotated Parse Tree: Evaluation order** |
+| ![diagram](docs/screenshots/phase3_c_annotated_diagram.png) | ![order](docs/screenshots/phase3_d_evaluation_order.png) |
+| **Three-Address Code (cursor on line 6)** | **Three-Address Code with type errors** |
+| ![tac](docs/screenshots/phase3_e_three_address_code.png) | ![blocked](docs/screenshots/phase3_f_tac_not_generated.png) |
 
 ## AST and symbol table (phase 3)
 

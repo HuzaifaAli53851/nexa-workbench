@@ -293,13 +293,8 @@ def cmd_tac(args) -> int:
     if ann is None:
         return 1
     prog = ann.tac
-    _hr(f"THREE-ADDRESS CODE  ({len(prog.rows())} instructions, {prog.temps} temporaries)")
-    line = None
-    for k, labels, instr, src in prog.rows():
-        if src != line:
-            print(f"        // line {src}")
-            line = src
-        print(f"  {k:>4}  {labels:<8}{instr}")
+    _hr(f"THREE-ADDRESS CODE  ({prog.summary})")
+    print(wb.tac_export_text(prog, _read(args.file)).split("\n", 1)[1])
     if not args.run:
         return 0
     inputs = [x for x in (args.input or "").split(",") if x.strip()]

@@ -62,7 +62,8 @@ nexa/ui/phases.py            the 6 compiler phases and the tools: ONE list, used
 nexa/ui/nav.py               Sidebar (every page but the splash) and PhaseBar (top of the compiler page)
 nexa/ui/phase_pages.py       PhaseHeader (title + status line + button), mark_tab(), the "Coming soon" page
 nexa/ui/lexical_panel.py     phase 1 page   nexa/ui/syntax_panel.py  phase 2 page
-nexa/ui/semantic_panel.py    phase 3 page (AST, symbol table, semantic errors; SDD / TAC tabs coming soon)
+nexa/ui/semantic_panel.py    phase 3 page (AST, symbol table, semantic errors, SDD Rules, Annotated Parse Tree, TAC)
+nexa/ui/ir_views.py          the SDD Rules, Annotated Parse Tree (tree / diagram / evaluation order) and TAC views
 examples/*.nx                valid programs, each ending with "// expected output:" (+ "// input:"); examples/invalid/*.nx must be rejected (lexer, parser or semantic checks)
 tests/                       pytest
 ```
