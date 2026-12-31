@@ -211,6 +211,8 @@ Decisions (agreed with the project owner):
 * Every valid example ends with an `// expected output:` block (and `// input:` where it reads input). The
   tests run its TAC (`nexa/ir/tac_runner.py`) and compare.
 
+CLI output of `tac`, `types`, `sdd` and `annotate --order`: [docs/PHASE3_REPORT.md](docs/PHASE3_REPORT.md).
+
 | SDD Rules (the selected node's production highlighted) | Annotated Parse Tree: Tree |
 |---|---|
 | ![sdd](docs/screenshots/phase3_a_sdd_rules.png) | ![tree](docs/screenshots/phase3_b_annotated_tree.png) |
