@@ -3,6 +3,7 @@
 Runs headless (QT_QPA_PLATFORM=offscreen). Skipped when PySide6 is not installed.
 """
 import os
+import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -170,8 +171,8 @@ def test_ll1_accepts_basic_example(win):
     select_parser(win, "LL(1)")
     assert win.syntax.stack.currentIndex() == 2
     assert win.syntax.status_label.text().startswith("ACCEPTED")
-    assert win.syntax.tab_titles() == ["Grammar", "FIRST / FOLLOW", "LL(1) Parsing Table",
-                                       "Stack Trace", "Parse Tree", "Conflicts (0)"]   # AST: phase 3
+    assert win.syntax.tab_titles() == ["Grammar", "FIRST/FOLLOW", "LL(1) Table",
+                                       "Trace", "Parse Tree", "Conflicts (0)"]   # AST: phase 3
     assert win.syntax.trace_view.model().rows[-1][3] == "Accept"
     assert win.syntax.tree.topLevelItemCount() == 1
 
@@ -207,9 +208,10 @@ def test_lr0_shows_188_conflicts(win):
 def test_lr_tabs(win, method):
     select_parser(win, method)
     titles = win.syntax.tab_titles()
-    assert titles[0] == "Grammar" and "LR States" in titles and "ACTION / GOTO Table" in titles
-    assert "Stack Trace" in titles and "Parse Tree" in titles
-    assert titles == ["Grammar", "FIRST / FOLLOW", "ACTION / GOTO Table", "LR States", "Stack Trace",
+    assert titles[0] == "Grammar" and "LR States" in titles and "ACTION/GOTO" in titles
+    assert "Trace" in titles and "Parse Tree" in titles
+    assert win.syntax.tabs.tabToolTip(titles.index("Trace")).startswith("Stack Trace")
+    assert titles == ["Grammar", "FIRST/FOLLOW", "ACTION/GOTO", "LR States", "Trace",
                       "Parse Tree", f"Conflicts ({len(wb.lr_tables()[method].conflicts)})"]
     n = len(wb.lr_tables()[method].states)
     assert win.syntax.states_view.state_list.count() == n
@@ -380,8 +382,8 @@ def test_ast_is_on_the_phase_3_page_after_an_accepted_parse(win):
     win.load_file(EXAMPLES / "03_array_function.nx")
     sem = win.semantic
     assert win.phase_pages[3] is sem and sem.stack.currentIndex() == 1
-    assert sem.tab_titles()[:3] == ["AST", "Symbol Table", "Semantic Errors (0)"]
-    assert "AST" not in win.syntax.tab_titles() and "Symbol Table" not in win.syntax.tab_titles()
+    assert sem.tab_titles()[:3] == ["AST", "Symbols", "Errors (0)"]
+    assert "AST" not in win.syntax.tab_titles() and "Symbols" not in win.syntax.tab_titles()
     top = sem.ast_tree.topLevelItem(0)
     assert top.text(0) == "Program" and top.child(0).text(0) == "items[0]: FunctionDecl NUM SUM_TWO"
     assert top.child(0).text(2) == "3:1"
@@ -405,8 +407,11 @@ def test_phase_3_has_the_six_tabs(win):
     select_parser(win, "LL(1)")
     win.load_file(EXAMPLES / "01_basic.nx")
     sem = win.semantic
-    assert sem.tab_titles()[:2] == ["AST", "Symbol Table"]
-    assert sem.tab_titles()[3:] == ["SDD Rules", "Annotated Parse Tree", "Three-Address Code"]
+    assert sem.tab_titles()[:2] == ["AST", "Symbols"]
+    assert sem.tab_titles()[3:] == ["SDD", "Annotated Tree", "TAC"]
+    assert [sem.tabs.tabToolTip(i).split(" (")[0] for i in range(6)] == [
+        "Abstract Syntax Tree", "Symbol Table", "Semantic Errors", "SDD Rules", "Annotated Parse Tree",
+        "Three-Address Code"]
     assert all(sem.tabs.isTabEnabled(i) for i in range(6))
 
 
@@ -417,7 +422,7 @@ def test_symbol_table_tab_scopes_rows_and_highlights(win):
     assert win.syntax.status_label.text() == "ACCEPTED   (CLR(1))"
     assert sem.header.status.text() == "0 semantic errors, 0 warnings; 24 TAC instructions   (CLR(1))"
     titles = sem.tab_titles()
-    assert titles.index("Symbol Table") == titles.index("AST") + 1
+    assert titles.index("Symbols") == titles.index("AST") + 1
     view = sem.symbol_view
     assert view.scope_names == ["global  (4)", "function SUM_TWO  (2)", "function DISPLAY_MESSAGE  (0)"]
     model = view.table.model()
@@ -442,7 +447,7 @@ def test_semantic_errors_in_status_and_error_list(win):
     sem, lex = win.semantic, win.lexical
     assert win.syntax.status_label.text() == "ACCEPTED   (LL(1))"
     assert sem.header.status.text() == "2 semantic errors, 1 warning   (LL(1))"
-    assert sem.tab_titles()[sem.ERRORS_TAB] == "Semantic Errors (3)"
+    assert sem.tab_titles()[sem.ERRORS_TAB] == "Errors (3)"
     assert sem.tabs.tabBar().tabData(sem.ERRORS_TAB) == "error"
     model = sem.errors_view.model()
     rows = [[model.index(r, c).data() for c in range(4)] for r in range(model.rowCount())]
@@ -971,7 +976,7 @@ def test_annotated_tree_tab_tree_details_and_sdd_highlight(win):
     select_parser(win, "SLR(1)")
     win.load_file(EXAMPLES / "02_condition.nx")
     sem = win.semantic
-    assert not sem.annotated_tab.blocked and sem.tab_titles()[4] == "Annotated Parse Tree"
+    assert not sem.annotated_tab.blocked and sem.tab_titles()[4] == "Annotated Tree"
     view = sem.annotated_view
     assert view.views.tabText(2).startswith("Evaluation order (")
     # find an ArithTail that adds: its attributes are in the Attributes column
@@ -1038,7 +1043,7 @@ def test_tac_tab_groups_by_line_and_follows_the_cursor(win, tmp_path):
     out = tmp_path / "p.tac.txt"
     tv.export(str(out))
     assert "if total >= 90 goto L1" in out.read_text(encoding="utf-8")
-    assert "Three-Address Code" in sem.tab_titles()[5]
+    assert sem.tab_titles()[5] == "TAC" and sem.tabs.tabToolTip(5) == "Three-Address Code"
     assert "TAC instructions" in sem.header.status.text()
 
 
@@ -1048,7 +1053,7 @@ def test_tac_and_annotated_tabs_say_why_when_there_are_errors(win):
     sem = win.semantic
     assert sem.annotated_tab.blocked and sem.tac_tab.blocked
     assert "fix the 21 semantic / type errors first" in sem.tac_tab.reason.text()
-    assert sem.tab_titles()[5] == "Three-Address Code" and "21 semantic / type errors" in sem.tabs.tabToolTip(5)
+    assert sem.tab_titles()[5] == "TAC" and "21 semantic / type errors" in sem.tabs.tabToolTip(5)
     assert win.phase_status[3].badge == "✗ 21"
     assert sem.sdd_view.table.model().rowCount() == 112         # the SDD itself does not depend on the program
 
@@ -1077,3 +1082,58 @@ def test_1366x768_phase_3_ir_tabs_are_readable(win):
     QApplication.processEvents()
     assert sem.sdd_view.table.viewport().height() >= 8 * sem.sdd_view.table.verticalHeader().defaultSectionSize()
     assert (win.width(), win.height()) == (1366, 768)
+
+
+# ------------------------------------------------------------------ tab bars fit without scroll arrows
+_TAB_FIT_PROBE = r'''
+import json, sys
+from pathlib import Path
+from PySide6.QtWidgets import QApplication, QToolButton
+from nexa.ui.main_window import MainWindow
+from nexa.ui.theme import apply_theme
+root = Path(sys.argv[1])
+app = QApplication([]); apply_theme(app)
+win = MainWindow(); win.show(); win.resize(1366, 768)
+def settle():
+    for _ in range(5): app.processEvents()
+out = []
+cases = [("LL(1)", "01_basic.nx"), ("LR(0)", "invalid/semantic_errors.nx"), ("SLR(1)", "invalid/type_errors.nx"),
+         ("CLR(1)", "05_loops.nx"), ("LALR(1)", "invalid/lexical_errors.nx")]
+for method, name in cases:
+    win.syntax.parser_box.setCurrentText(method)
+    win.load_file(root / "examples" / name)
+    for n, page in ((1, win.lexical), (2, win.syntax), (3, win.semantic)):
+        win.show_phase(n); settle()
+        tabs = page.tabs
+        bar = tabs.tabBar()
+        if not bar.count():
+            continue
+        need = sum(bar.tabSizeHint(i).width() for i in range(bar.count()))
+        arrows = sum(1 for b in bar.findChildren(QToolButton) if b.isVisible())
+        out.append([method, name, n, [bar.tabText(i) for i in range(bar.count())], need, tabs.width(), arrows,
+                    win.width(), win.height()])
+print(json.dumps(out))
+'''
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="measures real Windows font metrics (offscreen text is wider)")
+def test_1366x768_phase_tab_bars_need_no_scroll_buttons(tmp_path):
+    """With the code panel shown, the tab bars of phases 1, 2 (all 5 parsers) and 3 fit: no scroll arrows.
+    Runs on the real Windows platform in a subprocess: the offscreen platform measures text ~1.85x wider."""
+    import json
+    import subprocess
+    script = tmp_path / "tab_fit.py"
+    script.write_text(_TAB_FIT_PROBE, encoding="utf-8")
+    root = Path(__file__).resolve().parents[1]
+    env = dict(os.environ, QT_QPA_PLATFORM="windows", PYTHONPATH=str(root))
+    proc = subprocess.run([sys.executable, str(script), str(root)], cwd=root, env=env, timeout=180,
+                          capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    rows = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert {r[2] for r in rows} == {1, 2, 3} and len({r[0] for r in rows}) == 5
+    for method, name, phase_no, titles, need, have, arrows, w, h in rows:
+        where = f"phase {phase_no}, {method}, {name}: {titles}"
+        assert (w, h) == (1366, 768), where
+        assert need <= have and arrows == 0, f"{where} needs {need} px, has {have}"
+    phase3 = next(r for r in rows if r[2] == 3 and r[1] == "invalid/type_errors.nx")
+    assert phase3[3] == ["AST", "Symbols", "Errors (21)", "SDD", "Annotated Tree", "TAC"]

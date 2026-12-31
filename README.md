@@ -138,8 +138,12 @@ exist yet and show "Coming soon" with one line on what they will do.
 | # | Phase | Page |
 |---|---|---|
 | ① | Lexical Analysis | Tokens (Table / Stream) · Errors (n) · DFA Diagram · Line Summary · **Open DFA Simulator ▶** |
-| ② | Syntax Analysis | Grammar · FIRST / FOLLOW · Parsing Table · LR States (LR only) · Stack Trace · Parse Tree · Conflicts (n) · **Open Grammar Lab ▶** |
-| ③ | Semantic Analysis & Intermediate Code | AST (with types) · Symbol Table (+ Width, Offset) · Semantic Errors (n) · SDD Rules · Annotated Parse Tree · Three-Address Code |
+| ② | Syntax Analysis | Grammar · FIRST/FOLLOW · LL(1) Table or ACTION/GOTO · LR States (LR only) · Trace (stack trace) · Parse Tree · Conflicts (n) · **Open Grammar Lab ▶** |
+| ③ | Semantic Analysis & Intermediate Code | AST (with types) · Symbols (symbol table + Width, Offset) · Errors (n) (semantic + type errors) · SDD (rules) · Annotated Tree (annotated parse tree) · TAC (three-address code) |
+
+Tab titles are short so every tab bar fits at 1366 × 768 with the code shown, without scroll arrows; hovering a
+tab shows its full name. A test (`test_1366x768_phase_tab_bars_need_no_scroll_buttons`) checks this for phases
+1-3 with all five parsers.
 | ④ | TAC Forms & Backpatching | coming soon: quadruples, triples, indirect triples, backpatching |
 | ⑤ | Code Optimization | coming soon: basic blocks, flow graph, loop detection, optimized TAC |
 | ⑥ | Code Generation | coming soon (to be confirmed) |
@@ -157,14 +161,14 @@ The compiler page is designed for a 1366 × 768 laptop screen first (and checked
   (and shows the editor if it was hidden).
 * Every phase page has a **status line** ("58 tokens, 0 lexical errors", "ACCEPTED (LALR(1))",
   "13 semantic errors, 2 warnings (LALR(1))"), and tabs with problems show a count and a red (or amber, for
-  warnings only) dot: "Errors (4)", "Conflicts (188)", "Semantic Errors (15)".
+  warnings only) dot: "Errors (4)", "Conflicts (188)", and "Errors (15)" on phase 3.
 * Phase 2 says "Choose a parser above" until one is chosen. Phase 3 needs an accepted parse; otherwise it says
   why (no parser, lexical errors, the parser rejected the program, or the LR(0) prefer-shift demo).
 * Tables use at least 10 pt and section titles 12 pt bold. Every short button has a tooltip.
 
 All screenshots at 1366 × 768:
 
-| ① Lexical Analysis | ② Syntax Analysis (LL(1), Stack Trace) |
+| ① Lexical Analysis | ② Syntax Analysis (LL(1), Trace) |
 |---|---|
 | ![phase 1](docs/screenshots/phase_1_lexical.png) | ![phase 2](docs/screenshots/phase_2_syntax_ll1.png) |
 | **③ Semantic Analysis & IC (semantic_errors.nx, Symbol Table)** | **④ Coming soon** |
@@ -180,19 +184,19 @@ All screenshots at 1366 × 768:
 
 The method is the textbook's (Aho, Lam, Sethi, Ullman, *Compilers*, chapters 5 and 6):
 
-* **SDD Rules**: the syntax-directed definition of every one of the 112 productions (`nexa/ir/sdd.py`). For each
+* **SDD** (SDD Rules): the syntax-directed definition of every one of the 112 productions (`nexa/ir/sdd.py`). For each
   production it gives the semantic rules and which attributes are synthesized (S) or inherited (I). Synthesized
   attributes are `.type .addr .code .val`. Inherited ones are `.inh` for the `...Tail` non-terminals (Fig. 5.13:
   `Tail.inh` carries the left operand down and `Tail.syn` brings the result up, which keeps `a SUBTRACT b SUBTRACT c`
   left associative), `.true .false` for conditions and `.next` for statements. The definition is L-attributed:
   the evaluator refuses any rule that reads a right sibling. Search with the box. The production of the node
   selected in the Annotated Parse Tree is highlighted.
-* **Annotated Parse Tree**: the parse tree of any of LL(1), SLR(1), CLR(1) and LALR(1); all four give the same
+* **Annotated Tree** (Annotated Parse Tree): the parse tree of any of LL(1), SLR(1), CLR(1) and LALR(1); all four give the same
   tree and the same code. Every node shows its attribute values. *Tree* lists them, and clicking a node shows
   each attribute and the rule that set it. *Diagram* has zoom, Fit and Export PNG. *Evaluation order* lists
   every step, depth first and left to right (inherited attributes before a child, synthesized ones after).
   The filters hide ε nodes and nodes without attributes.
-* **Three-Address Code**: `x = y op z`, `x = (DEC) y`, `if x relop y goto L`, `param` / `call`, `x = y[i]` and the
+* **TAC** (Three-Address Code): `x = y op z`, `x = (DEC) y`, `if x relop y goto L`, `param` / `call`, `x = y[i]` and the
   other forms of section 6.2, grouped by source line. Clicking an instruction marks its line; moving the editor
   cursor selects that line's instructions. Copy and Export .txt are available. The code is only generated for a
   program without lexical, syntax, semantic or type errors; otherwise the tab says why.
@@ -224,8 +228,8 @@ CLI output of `tac`, `types`, `sdd` and `annotate --order`: [docs/PHASE3_REPORT.
 ## AST and symbol table (phase 3)
 
 After a parser (any except LR(0)) accepts a program, the phase 3 page shows the **AST** (click a node to jump to
-it) and the **Symbol Table** (scope tree and table; click a scope to filter, click a row to mark the declaration
-and every use in the editor). **Semantic Errors (n)** lists the SEMANTIC errors (red) and warnings (yellow); click
+it) and **Symbols**, the symbol table (scope tree and table; click a scope to filter, click a row to mark the declaration
+and every use in the editor). **Errors (n)** lists the SEMANTIC errors (red) and warnings (yellow); click
 one to jump to it. Lexical errors stay on the phase 1 page.
 
 See the phase 3 screenshot above.

@@ -537,7 +537,7 @@ def ir_blocker(result: RunResult) -> str | None:
         return "Not generated: the parser rejected the program (see Phase 2)."
     if result.semantic is not None and result.semantic.errors:
         n = len(result.semantic.errors)
-        return f"Not generated: fix the {n} semantic / type error{'s' if n != 1 else ''} first (Semantic Errors tab)."
+        return f"Not generated: fix the {n} semantic / type error{'s' if n != 1 else ''} first (Errors tab)."
     return None
 
 

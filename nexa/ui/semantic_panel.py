@@ -1,7 +1,7 @@
 """Phase 3 page: Semantic Analysis & Intermediate Code.
 
 Needs an ACCEPTED parse from the parser chosen in the options row; otherwise the page says why.
-Tabs: AST | Symbol Table | Semantic Errors (n) | SDD Rules | Annotated Parse Tree | Three-Address Code.
+Tabs (short titles, full names as tooltips): AST | Symbols | Errors (n) | SDD | Annotated Tree | TAC.
 Display only: the AST, the symbol table and the SEMANTIC diagnostics come from nexa/ast_builder.py
 and nexa/semantic/ through workbench.run(); the SDD, the annotated parse tree and the TAC from
 nexa/ir/ through workbench.annotate_program(). The last two need an error-free program; otherwise
@@ -31,6 +31,9 @@ class SemanticPanel(QWidget):
     line_picked = Signal(int)             # a TAC instruction was clicked: highlight its source line
 
     AST_TAB, SYMBOLS_TAB, ERRORS_TAB, SDD_TAB, ANNOTATED_TAB, TAC_TAB = range(6)
+    FULL_NAMES = ("Abstract Syntax Tree (with the type of every expression)", "Symbol Table (with Width and Offset)",
+                  "Semantic Errors (semantic and type errors, warnings)", "SDD Rules (syntax-directed definition)",
+                  "Annotated Parse Tree", "Three-Address Code")
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -59,8 +62,8 @@ class SemanticPanel(QWidget):
         self.diagnostics: list = []
         self.tabs = QTabWidget()
         self.tabs.addTab(self.ast_tree, "AST")
-        self.tabs.addTab(self.symbol_view, "Symbol Table")
-        self.tabs.addTab(self.errors_view, "Semantic Errors (0)")
+        self.tabs.addTab(self.symbol_view, "Symbols")
+        self.tabs.addTab(self.errors_view, "Errors (0)")
         self.sdd_view = SddRulesView()
         self.annotated_view = AnnotatedTreeView()
         self.annotated_view.node_selected.connect(self._node_selected)
@@ -68,9 +71,11 @@ class SemanticPanel(QWidget):
         self.tac_view.line_picked.connect(self.line_picked)
         self.annotated_tab = Blockable(self.annotated_view)
         self.tac_tab = Blockable(self.tac_view)
-        self.tabs.addTab(self.sdd_view, "SDD Rules")
-        self.tabs.addTab(self.annotated_tab, "Annotated Parse Tree")
-        self.tabs.addTab(self.tac_tab, "Three-Address Code")
+        self.tabs.addTab(self.sdd_view, "SDD")
+        self.tabs.addTab(self.annotated_tab, "Annotated Tree")
+        self.tabs.addTab(self.tac_tab, "TAC")
+        for i, full in enumerate(self.FULL_NAMES):       # short titles fit at 1366 x 768; the full name is the tooltip
+            self.tabs.setTabToolTip(i, full)
         self.annotation = None
         self.source = ""
         for name in ph.coming_tabs:                      # not built yet: visible, greyed, not selectable
@@ -133,7 +138,7 @@ class SemanticPanel(QWidget):
             row_colors={i: WARN_BG if d.is_warning else ERROR_BG for i, d in enumerate(self.diagnostics)}))
         fit_columns(self.errors_view)
         n_err, n_warn = len(sem.errors), len(sem.warnings)
-        mark_tab(self.tabs, self.ERRORS_TAB, "Semantic Errors", n_err + n_warn,
+        mark_tab(self.tabs, self.ERRORS_TAB, "Errors", n_err + n_warn,
                  "error" if n_err else ("warn" if n_warn else ""))
         self._show_ir(result, source, title)
         if self.annotation is not None:
@@ -150,7 +155,8 @@ class SemanticPanel(QWidget):
         self.tac_view.set_program(self.annotation.tac if self.annotation else None, source, title)
         self.sdd_view.highlight(None)
         for i in (self.ANNOTATED_TAB, self.TAC_TAB):
-            self.tabs.setTabToolTip(i, why or "")             # the tab itself also says why
+            full = self.FULL_NAMES[i]
+            self.tabs.setTabToolTip(i, f"{full}\n{why}" if why else full)   # the tab itself also says why
 
     def _node_selected(self, node) -> None:
         """An annotated node was clicked: highlight its production in SDD Rules and its source line."""

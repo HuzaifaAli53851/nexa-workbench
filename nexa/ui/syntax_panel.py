@@ -176,19 +176,26 @@ class SyntaxPanel(QWidget):
         self.method_changed.emit(method or "")
 
     def _setup_tabs(self, method: str) -> None:
-        """Grammar | FIRST / FOLLOW | Parsing Table | LR States (LR only) | Stack Trace | Parse Tree |
-        Conflicts (n)."""
-        table = "LL(1) Parsing Table" if method == "LL(1)" else "ACTION / GOTO Table"
-        pages = [(self.grammar_text, "Grammar"), (self.firstfollow_view, "FIRST / FOLLOW"),
-                 (self.table_page, table)]
+        """Grammar | FIRST/FOLLOW | LL(1) Table or ACTION/GOTO | LR States (LR only) | Trace | Parse Tree |
+        Conflicts (n). Short titles so the seven LR tabs fit at 1366 x 768; the full name is the tooltip."""
+        if method == "LL(1)":
+            table = ("LL(1) Table", "LL(1) Parsing Table M[A, a]")
+        else:
+            table = ("ACTION/GOTO", f"{method} ACTION / GOTO Table")
+        pages = [(self.grammar_text, "Grammar", f"Grammar v{GRAMMAR_VERSION} (productions)"),
+                 (self.firstfollow_view, "FIRST/FOLLOW", "Nullable, FIRST and FOLLOW sets"),
+                 (self.table_page, *table)]
         if method != "LL(1)":
-            pages.append((self.states_view, "LR States"))
+            pages.append((self.states_view, "LR States", f"{method} item sets (states) and transitions"))
             self.states_view.set_method(method)
-        pages += [(self.trace_view, "Stack Trace"), (self.tree, "Parse Tree"), (self.conflict_page, "Conflicts")]
+        pages += [(self.trace_view, "Trace", f"Stack Trace ({method} driver, step by step)"),
+                  (self.tree, "Parse Tree", "Parse Tree"),
+                  (self.conflict_page, "Conflicts", f"Conflicts of the {method} table")]
         self._fill_table(method)
         self._fill_conflicts(method)
-        for w, title in pages:
-            self.tabs.addTab(w, title)
+        for w, title, tip in pages:
+            i = self.tabs.addTab(w, title)
+            self.tabs.setTabToolTip(i, tip)
         i = self.tabs.indexOf(self.conflict_page)
         mark_tab(self.tabs, i, "Conflicts", self.conflict_count, "error" if self.conflict_count else "")
 
