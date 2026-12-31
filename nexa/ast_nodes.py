@@ -12,6 +12,9 @@ from dataclasses import dataclass, field, fields
 class Node:
     line: int
     col: int
+    # E.type of the textbook: set on expression nodes by the type checker (nexa/semantic/analyzer.py).
+    # A plain class attribute, not a dataclass field, so shape() and equality ignore it.
+    etype = None
 
     @property
     def kind(self) -> str:
@@ -35,7 +38,8 @@ class Node:
         return self.kind
 
     def render(self, prefix: str = "", is_last: bool = True, root: bool = True, role: str = "") -> str:
-        label = (f"{role}: " if role else "") + f"{self.summary()}  @{self.line}:{self.col}"
+        typed = f" : {self.etype}" if self.etype else ""
+        label = (f"{role}: " if role else "") + f"{self.summary()}{typed}  @{self.line}:{self.col}"
         lines = [label if root else prefix + ("└── " if is_last else "├── ") + label]
         child_prefix = "" if root else prefix + ("    " if is_last else "│   ")
         kids = self.children()
@@ -255,3 +259,27 @@ class Length(Node):
 
     def summary(self) -> str:
         return f"Length {self.name}"
+
+
+def source_text(e: Node) -> str:
+    """An expression written back in Nexa syntax, fully parenthesised where operators nest:
+    'marks ADD (bonus MULTIPLY 2)'. Used by the `types` report and the TAC listing."""
+    def inner(x: Node) -> str:
+        return f"({source_text(x)})" if isinstance(x, (BinaryOp,)) else source_text(x)
+    if isinstance(e, Literal):
+        return e.lexeme or str(e.value)
+    if isinstance(e, VarRef):
+        return e.name
+    if isinstance(e, ArrayRef):
+        return f"{e.name}[{source_text(e.index)}]"
+    if isinstance(e, Length):
+        return f"LENGTH({e.name})"
+    if isinstance(e, Call):
+        return f"{e.name}({', '.join(source_text(a) for a in e.args)})"
+    if isinstance(e, AcademicCall):
+        return f"{e.command}({', '.join(source_text(a) for a in e.args)})"
+    if isinstance(e, BinaryOp):
+        return f"{inner(e.left)} {e.op} {inner(e.right)}"
+    if isinstance(e, UnaryOp):
+        return ("NOT " if e.op == "NOT" else "-") + inner(e.operand)
+    return e.summary()

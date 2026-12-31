@@ -384,7 +384,9 @@ def test_ast_is_on_the_phase_3_page_after_an_accepted_parse(win):
     assert "AST" not in win.syntax.tab_titles() and "Symbol Table" not in win.syntax.tab_titles()
     top = sem.ast_tree.topLevelItem(0)
     assert top.text(0) == "Program" and top.child(0).text(0) == "items[0]: FunctionDecl NUM SUM_TWO"
-    assert top.child(0).text(1) == "3:1"
+    assert top.child(0).text(2) == "3:1"
+    ret = top.child(0).child(2).child(0).child(0)        # body > GIVE > first ADD second: typed NUM
+    assert ret.text(0) == "value: BinaryOp ADD" and ret.text(1) == "NUM"
     win.editor.setPlainText("BEGIN\nNUM x := 5 - 3/\nFINISH")      # rejected: the page says why
     win.refresh()
     assert sem.stack.currentIndex() == 0 and sem.ast_tree.topLevelItemCount() == 0
@@ -419,7 +421,7 @@ def test_symbol_table_tab_scopes_rows_and_highlights(win):
     assert view.scope_names == ["global  (4)", "function SUM_TWO  (2)", "function DISPLAY_MESSAGE  (0)"]
     model = view.table.model()
     assert [model.headerData(c, Qt.Horizontal) for c in range(model.columnCount())] == [
-        "Name", "Kind", "Type", "Scope", "Level", "Declared", "Size/Params", "Init", "Used at"]
+        "Name", "Kind", "Type", "Width", "Offset", "Scope", "Level", "Declared", "Size/Params", "Init", "Used at"]
     assert model.rowCount() == 6
     view.select_scope("function SUM_TWO")              # the scope tree filters the table
     assert [view.table.model().index(r, 0).data() for r in range(view.table.model().rowCount())] == ["first", "second"]

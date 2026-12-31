@@ -1,0 +1,47 @@
+// Type errors: this program is lexically and syntactically valid and every name is declared,
+// but the type checker rejects it. Each error line ends with a comment "line N: ..." giving
+// the line the error is reported on.
+// Run: python -m nexa types examples/invalid/type_errors.nx
+BEGIN
+NUM n := 7/
+DEC d := 2.5/
+TEXT s := "text"/
+FLAG f := TRUE/
+ARRAY NUM a[3]/
+
+TASK NUM half(NUM x)
+{
+    GIVE x DIVIDE 2/
+}
+
+TASK NUM bad_give()
+{
+    GIVE 1.5/                           // line 19: GIVE a DEC value from a NUM function (narrowing)
+}
+
+TASK EMPTY hello()
+{
+    SHOW("hello")/
+}
+
+NUM m := 2.5/                           // line 27: narrowing in a declaration (DEC -> NUM)
+n := d/                                 // line 28: narrowing in an assignment (DEC -> NUM)
+TEXT t := 5/                            // line 29: a NUM value for a TEXT variable
+a[0] := "x"/                            // line 30: a TEXT value for an element of a NUM array
+a[d] := 1/                              // line 31: an array index must be NUM
+SHOW(s SUBTRACT "a")/                   // line 32: SUBTRACT on TEXT
+SHOW(s ADD 1)/                          // line 33: ADD of TEXT and NUM
+SHOW(d MOD 2)/                          // line 34: MOD needs two NUMs
+SHOW(s EQ 1)/                           // line 35: EQ of TEXT and NUM
+SHOW(s GT "b")/                         // line 36: GT on TEXT
+SHOW(n ALL f)/                          // line 37: ALL needs two FLAGs
+SHOW(NOT n)/                            // line 38: NOT needs a FLAG
+SHOW(-f)/                               // line 39: unary minus needs a number
+CHECK (n) { SHOW(1)/ }                  // line 40: the CHECK condition must be FLAG
+REPEAT (n ADD 1) { EXIT/ }              // line 41: the REPEAT condition must be FLAG
+COUNT (NUM i := 0; i; i := i ADD 1) { SHOW(i)/ }   // line 42: the COUNT test must be FLAG
+NUM r := half(2.5)/                     // line 43: a DEC argument for a NUM parameter
+SHOW(hello())/                          // line 44: an EMPTY function used as a value
+SEARCH_UNIVERSITY(5)/                   // line 45: SEARCH_UNIVERSITY needs TEXT
+FLAG e := CHECK_ELIGIBILITY("85", 80)/  // line 46: CHECK_ELIGIBILITY needs numbers
+FINISH

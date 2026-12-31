@@ -442,6 +442,42 @@ def symbols_text(result: RunResult) -> str:
     return "\n".join(out)
 
 
+def types_text(result: RunResult) -> str:
+    """Every typed expression (E.type) and the type errors, as printed by `python -m nexa types`."""
+    from .ast_nodes import source_text
+    from .semantic import types as T
+    sem = result.semantic
+    out = ["TYPE RULES  (docs/GRAMMAR_v2.1.md section 6; nexa/semantic/types.py)",
+           "  widening NUM -> DEC -> PRECISE is implicit; narrowing is an error",
+           "  ADD SUBTRACT MULTIPLY DIVIDE: numbers -> the wider type (NUM DIVIDE NUM = integer division); "
+           "MOD: NUM; TEXT ADD TEXT: TEXT",
+           "  EQ NE: equal types or two numbers; GT LT GE LE: numbers or two LETTERs -> FLAG; "
+           "ALL ANY NOT: FLAG; unary minus: a number",
+           "  conditions (CHECK RECHECK REPEAT, COUNT test) must be FLAG; array indexes must be NUM",
+           f"  widths: {', '.join(f'{k} {v}' for k, v in T.WIDTH.items())}  (arrays: size x element width)",
+           "", "TYPED EXPRESSIONS  (line:col  type  expression; '?' = not typed because of an error)"]
+    for n in sorted(expression_nodes(result.ast), key=lambda n: (n.line, n.col)):
+        out.append(f"  {n.line:>3}:{n.col:<3}  {(n.etype or '?'):<8} {source_text(n)}")
+    type_errors = [d for d in sem.errors if d.message.startswith("type error:")]
+    other = [d for d in sem.diagnostics if d not in type_errors]
+    out += ["", f"TYPE ERRORS  ({len(type_errors)})"] + ([f"  {d}" for d in type_errors] or ["  none"])
+    out += ["", f"OTHER SEMANTIC DIAGNOSTICS  ({len(other)})"] + ([f"  {d}" for d in other] or ["  none"])
+    out += ["", semantic_status(result)]
+    return "\n".join(out)
+
+
+_EXPR_KINDS = {"BinaryOp", "UnaryOp", "Literal", "VarRef", "ArrayRef", "Length", "Call", "AcademicCall"}
+
+
+def expression_nodes(program) -> list:
+    """The AST's expression nodes (each has a type, E.type). A call written as a statement
+    (F(x)/, FIND_COURSE("CS")/) is a statement: its value, if any, is not used."""
+    from . import ast_nodes as A
+    statements = {id(s) for n in program.walk() for s in (
+        n.items if isinstance(n, A.Program) else n.stmts if isinstance(n, A.Block) else [])}
+    return [n for n in program.walk() if type(n).__name__ in _EXPR_KINDS and id(n) not in statements]
+
+
 # ---------------------------------------------------------------- grammar lab
 # Left recursion, non-determinism and ambiguity checks (nexa/grammar/analysis.py) on the
 # frozen grammar or on any grammar typed in the lab. The frozen grammar is only read.

@@ -88,7 +88,7 @@ def test_wrong_number_of_arguments():
     assert_one_error(fn + "SHOW(add(1))/", 6, 6, "'add' takes 2 arguments but 1 argument was given")
     assert_one_error(fn + "add(1, 2, 3)/", 6, 1, "takes 2 arguments but 3 arguments were given")
     assert only_errors(fn + "SHOW(add(1, 2))/") == []
-    assert_one_error('NUM r := CHECK_ELIGIBILITY(80)/', 2, 10, "CHECK_ELIGIBILITY takes 2 arguments")
+    assert_one_error('FLAG r := CHECK_ELIGIBILITY(80)/', 2, 11, "CHECK_ELIGIBILITY takes 2 arguments")
     assert_one_error('FIND_COURSE("a", "b")/', 2, 1, "FIND_COURSE takes 1 argument (TEXT name) but 2")
 
 
@@ -168,11 +168,13 @@ def test_symbol_rows():
     s = sem('TASK FLAG ok(NUM m, DEC d)\n{\n    GIVE m GT d/\n}\nARRAY TEXT names[4]/\nFLAG r := ok(1, 2.5)/')
     rows = [symbol_row(x) for x in s.table.symbols()]
     assert rows == [
-        ["ok", "function", "FLAG", "global", "0", "2:11", "(NUM m, DEC d)", "-", "7:11 call"],
-        ["m", "parameter", "NUM", "function ok", "1", "2:18", "", "yes", "4:10 r"],
-        ["d", "parameter", "DEC", "function ok", "1", "2:25", "", "yes", "4:15 r"],
-        ["names", "array", "TEXT", "global", "0", "6:12", "4", "no", ""],
-        ["r", "variable", "FLAG", "global", "0", "7:6", "", "yes", ""],
+        # Width / Offset: textbook relative addresses; a function's width = the size of its locals,
+        # and offsets restart at 0 inside it (parameters first)
+        ["ok", "function", "FLAG", "12", "", "global", "0", "2:11", "(NUM m, DEC d)", "-", "7:11 call"],
+        ["m", "parameter", "NUM", "4", "0", "function ok", "1", "2:18", "", "yes", "4:10 r"],
+        ["d", "parameter", "DEC", "8", "4", "function ok", "1", "2:25", "", "yes", "4:15 r"],
+        ["names", "array", "TEXT", "32", "0", "global", "0", "6:12", "4", "no", ""],
+        ["r", "variable", "FLAG", "1", "32", "global", "0", "7:6", "", "yes", ""],
     ]
 
 
@@ -193,7 +195,7 @@ def test_cli_symbols(capsys):
     assert cli_main(["symbols", str(ROOT / "examples" / "03_array_function.nx"), "--parser", "SLR(1)"]) == 0
     out = capsys.readouterr().out
     assert "function SUM_TWO @3:10  (level 1): first, second" in out
-    assert "Name             Kind       Type   Scope" in out and out.rstrip().endswith("ACCEPTED - 0 semantic errors")
+    assert "Name             Kind       Type   Width  Offset  Scope" in out and out.rstrip().endswith("ACCEPTED - 0 semantic errors")
     assert cli_main(["symbols", str(ROOT / "examples" / "invalid" / "missing_terminator.nx")]) == 1
     assert "NOT ANALYSED" in capsys.readouterr().out
 

@@ -35,6 +35,8 @@ class Symbol:
     params: list[tuple[str, str]] | None = None   # functions: (type, name)
     initialized: bool | None = None  # given a value at its declaration (None: not applicable)
     uses: list[Use] = field(default_factory=list)
+    width: int | None = None        # bytes (types.WIDTH); a function: the size of its locals
+    offset: int | None = None       # relative address in its function's (or the global) storage
     assigned: bool = field(default=False, repr=False)   # analysis state: an assignment has been seen
 
     @property
@@ -157,8 +159,14 @@ class SymbolTable:
         return out
 
 
-TABLE_HEADERS = ["Name", "Kind", "Type", "Scope", "Level", "Declared", "Size/Params", "Init", "Used at"]
+TABLE_HEADERS = ["Name", "Kind", "Type", "Width", "Offset", "Scope", "Level", "Declared", "Size/Params", "Init",
+                 "Used at"]
+
+
+def _num(v: int | None) -> str:
+    return "" if v is None else str(v)
 
 
 def symbol_row(s: Symbol) -> list[str]:
-    return [s.name, s.kind, s.type, s.scope_name, str(s.level), s.declared, s.size_or_params, s.init_text, s.used_at]
+    return [s.name, s.kind, s.type, _num(s.width), _num(s.offset), s.scope_name, str(s.level), s.declared,
+            s.size_or_params, s.init_text, s.used_at]

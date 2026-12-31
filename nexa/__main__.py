@@ -16,6 +16,7 @@ Examples
   python -m nexa lr0-report [--out FILE]   # LR(0) prefer-shift experiment -> docs/LR0_PREFER_SHIFT_RESULTS.md
   python -m nexa ast examples/03_array_function.nx [--parser "LALR(1)"]   # abstract syntax tree
   python -m nexa symbols examples/03_array_function.nx   # scopes, symbol table, SEMANTIC errors
+  python -m nexa types examples/invalid/type_errors.nx   # type of every expression, type errors
   python -m nexa analyze --list            # Grammar Lab presets
   python -m nexa analyze [--preset NAME | --file grammar.txt] [--max-length N] [--time-limit S]
 """
@@ -240,6 +241,18 @@ def cmd_symbols(args) -> int:
     return 0 if result.semantic.ok else 1
 
 
+def cmd_types(args) -> int:
+    result = wb.run(_read(args.file), args.parser)
+    print(f"Nexa grammar v{GRAMMAR_VERSION} | parser: {args.parser} | file: {args.file}")
+    if result.semantic is None:
+        for d in result.diagnostics:
+            print(d)
+        print(wb.semantic_status(result))
+        return 1
+    print(wb.types_text(result))
+    return 0 if result.semantic.ok else 1
+
+
 def cmd_analyze(args) -> int:
     """Grammar Lab: left recursion, non-determinism, ambiguity (same report as the GUI page)."""
     from .grammar.analysis import GrammarTextError, format_report
@@ -353,6 +366,10 @@ def main(argv=None) -> int:
     sy.add_argument("file")
     sy.add_argument("--parser", default="LL(1)", choices=[m for m in wb.PARSER_METHODS if m != "LR(0)"])
     sy.set_defaults(func=cmd_symbols)
+    ty = sub.add_parser("types", help="type of every expression and the type errors of an accepted program")
+    ty.add_argument("file")
+    ty.add_argument("--parser", default="LL(1)", choices=[m for m in wb.PARSER_METHODS if m != "LR(0)"])
+    ty.set_defaults(func=cmd_types)
     an = sub.add_parser("analyze", help="Grammar Lab: left recursion, non-determinism and ambiguity")
     src = an.add_mutually_exclusive_group()
     src.add_argument("--preset", help="a preset name, or a unique part of it (default: the current grammar)")

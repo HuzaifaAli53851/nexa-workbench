@@ -244,7 +244,7 @@ CELL_PADDING = 24      # room for the style's cell margins (windows11 draws wide
 MAX_COLUMN_WIDTH = 420
 
 
-def column_widths(view: QTableView, model: "SimpleTableModel") -> list[int]:
+def column_widths(view: QTableView, model: "SimpleTableModel", longest_only: int = 0) -> list[int]:
     """Width of each column = its widest header or cell text, in the view's own font, plus padding.
 
     Measured directly with QFontMetrics instead of resizeColumnsToContents(): that is ~50x faster
@@ -255,14 +255,19 @@ def column_widths(view: QTableView, model: "SimpleTableModel") -> list[int]:
     widths = []
     for c, title in enumerate(model.headers):
         need = head_fm.horizontalAdvance(title)
-        for row in model.rows:
-            need = max(need, cell_fm.horizontalAdvance(row[c]))
+        cells = [row[c] for row in model.rows]
+        if longest_only:                 # a long table: measure only the longest texts of the column
+            cells = sorted(cells, key=len, reverse=True)[:longest_only]
+        for text in cells:
+            need = max(need, cell_fm.horizontalAdvance(text))
         widths.append(min(need + CELL_PADDING, MAX_COLUMN_WIDTH))
     return widths
 
 
-def fit_columns(view: QTableView, max_rows_sampled: int = 200) -> None:
-    """Size columns to their contents; big tables (ACTION/GOTO) get a fixed narrow width."""
+def fit_columns(view: QTableView, max_rows_sampled: int = 200, max_columns_fitted: int = 16) -> None:
+    """Size columns to their contents. A long table with very many columns (ACTION/GOTO) gets a fixed
+    narrow width; a long table with few columns (a big program's tokens) measures each column's
+    longest texts only."""
     header = view.horizontalHeader()
     header.setSectionResizeMode(QHeaderView.Interactive)
     model = view.model()
@@ -272,8 +277,10 @@ def fit_columns(view: QTableView, max_rows_sampled: int = 200) -> None:
     if widths is None:
         if model.rowCount() <= max_rows_sampled:
             widths = column_widths(view, model)
-        else:
+        elif model.columnCount() > max_columns_fitted:
             widths = [72] * model.columnCount()
+        else:
+            widths = column_widths(view, model, longest_only=12)
         model.fitted_widths = widths
     for c, w in enumerate(widths):
         view.setColumnWidth(c, w)

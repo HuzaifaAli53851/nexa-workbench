@@ -43,11 +43,13 @@ nexa/parse_tree.py           ParseNode shared by all parsers
 nexa/ast_nodes.py            AST dataclasses (line:col on every node)
 nexa/ast_builder.py          parse tree -> AST, ...Tail chains folded left to right    [done]
 nexa/semantic/symbols.py     Scope, Symbol, SymbolTable
-nexa/semantic/analyzer.py    declaration checks -> SEMANTIC diagnostics (no type checking yet) [done]
+nexa/semantic/analyzer.py    declaration + type checks -> SEMANTIC diagnostics, E.type on every expression,
+                             Width / Offset of every symbol                              [done]
+nexa/semantic/types.py       the type rules (widening, operators, widths), shared with nexa/ir/
 nexa/workbench.py            pipeline used by both CLI and GUI
 nexa/workbench.py            also phase_status(): the ✓ / ✗ n / – / soon badge of each of the 6 phases
 nexa/__main__.py             CLI: run | tokens | grammar | table | states | dfa [--line N [--explain] | --all] | lr0-report | analyze | ast | symbols
-                             | phases FILE [--parser M]   (the phase bar's badges in the terminal)
+                             | phases FILE [--parser M]   (the phase bar's badges in the terminal) | types FILE
 nexa/ui/                     PySide6 pages (splash, dashboard, guide, compiler, grammar lab, DFA simulator
                              dfa_sim_page.py), theme.py + style.qss, highlighter. Layout targets 1366 x 768 first.
 nexa/ui/phases.py            the 6 compiler phases and the tools: ONE list, used by the sidebar and the phase bar

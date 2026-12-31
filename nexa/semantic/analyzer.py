@@ -1,6 +1,6 @@
-"""Declaration checks over the AST: builds the symbol table and reports SEMANTIC diagnostics.
+"""Declaration and type checks over the AST: builds the symbol table and reports SEMANTIC diagnostics.
 
-Rules (docs/GRAMMAR_v2.1.md section 6). Type checking is a later milestone and is not done here.
+Rules: docs/GRAMMAR_v2.1.md section 6; the type rules are in nexa/semantic/types.py.
 
 Errors
   * undeclared identifier
@@ -16,6 +16,18 @@ Errors
   * EXIT / SKIP outside REPEAT or COUNT
   * a function that calls itself (v2.1 has no recursion, section 6.3)
   * an array size below 1 (section 6.4)
+Type errors (messages start with "type error:")
+  * an operator applied to the wrong types (types.binary_result / unary_result)
+  * narrowing (DEC -> NUM, PRECISE -> DEC ...) or another type in an assignment, a declaration,
+    an argument or a GIVE value; an array index that is not NUM; a condition of CHECK, RECHECK,
+    REPEAT or the COUNT middle part that is not FLAG; an academic command argument of the wrong type
+  * a call to an EMPTY function used as a value
+  Every expression node gets its type in node.etype (None after an error, so one mistake is
+  reported once and does not cascade).
+Storage (textbook relative addresses, section 6.3.4): every variable, parameter and array gets a
+width (types.WIDTH; arrays: size x element width) and an offset. Offsets restart at 0 in each
+function (parameters first); blocks continue their function's (or the global) offset.
+A function's width is the size of its locals.
 Warnings
   * a variable read before any assignment, when that is visible in straight-line code
     (no loop between the read and the declaration, and no assignment anywhere before it)
@@ -31,6 +43,7 @@ from dataclasses import dataclass, field
 
 from .. import ast_nodes as A
 from ..errors import Diagnostic
+from . import types as T
 from .symbols import (ARRAY, CALL, FUNCTION, PARAMETER, READ, VARIABLE, WRITE, Scope, Symbol, SymbolTable,
                       Use)
 
@@ -83,10 +96,14 @@ class Analyzer:
         self.diags: list[Diagnostic] = []
         self.pending: list[_Pending] = []
         self.warned_unassigned: set[int] = set()
+        self.offset = 0                     # next relative address (textbook: offset)
 
     # ------------------------------------------------------------------ reporting
     def error(self, line: int, col: int, message: str) -> None:
         self.diags.append(Diagnostic(PHASE, message, line, col))
+
+    def type_error(self, node: A.Node, message: str) -> None:
+        self.error(node.line, node.col, "type error: " + message)
 
     def warning(self, line: int, col: int, message: str) -> None:
         self.diags.append(Diagnostic(PHASE, message, line, col, severity="warning"))
@@ -116,6 +133,10 @@ class Analyzer:
             self.warning(sym.line, sym.col, f"'{sym.name}' shadows the {outer.kind} '{outer.name}' declared in "
                                             f"scope '{outer.scope_name}' at line {outer.line}, column {outer.col}")
         scope.add(sym)
+        if sym.kind in (VARIABLE, PARAMETER, ARRAY) and sym.type in T.WIDTH:
+            sym.width = T.WIDTH[sym.type] * (max(sym.size or 0, 0) if sym.kind == ARRAY else 1)
+            sym.offset = self.offset
+            self.offset += sym.width
         return sym
 
     def function(self, fn: A.FunctionDecl, scope: Scope) -> None:
@@ -125,6 +146,7 @@ class Analyzer:
         self.declare(scope, sym)
         fscope = self.table.new_scope(f"function {fn.name}", "function", scope, line, col)
         fscope.function = sym
+        outer_offset, self.offset = self.offset, 0          # a new activation record: offsets restart
         for p in fn.params:
             pl, pc = p.name_pos
             psym = Symbol(p.name, PARAMETER, p.type, pl, pc, initialized=True)
@@ -132,6 +154,7 @@ class Analyzer:
             self.declare(fscope, psym)
         for s in fn.body.stmts:            # the body's top level shares the function scope
             self.stmt(s, fscope)
+        sym.width, self.offset = self.offset, outer_offset
 
     def block(self, block: A.Block, parent: Scope, label: str, loop: bool = False) -> None:
         scope = self.table.new_scope(f"{label} block @{block.line}:{block.col}", "block", parent,
@@ -143,7 +166,7 @@ class Analyzer:
     def stmt(self, s: A.Node, scope: Scope) -> None:
         if isinstance(s, A.VarDecl):
             if s.init is not None:
-                self.expr(s.init, scope)
+                self.store(s.type, self.expr(s.init, scope), s.init, f"to the {s.type} variable '{s.name}'")
             line, col = s.name_pos
             sym = Symbol(s.name, VARIABLE, s.type, line, col, initialized=s.init is not None)
             sym.assigned = s.init is not None
@@ -154,40 +177,46 @@ class Analyzer:
                 self.error(line, col, f"array '{s.name}' must have at least 1 element, not {s.size}")
             self.declare(scope, Symbol(s.name, ARRAY, s.type, line, col, size=s.size, initialized=False))
         elif isinstance(s, A.Assign):
-            self.expr(s.value, scope)
-            self.use_name(s.name, s.line, s.col, WRITE, scope)
+            vt = self.expr(s.value, scope)
+            sym = self.use_name(s.name, s.line, s.col, WRITE, scope)
+            if sym is not None and sym.kind in (VARIABLE, PARAMETER):
+                self.store(sym.type, vt, s.value, f"to the {sym.type} {sym.kind} '{s.name}'")
         elif isinstance(s, A.ArrayAssign):
-            self.expr(s.index, scope)
-            self.expr(s.value, scope)
-            self.use_name(s.name, s.line, s.col, WRITE, scope, indexed=True)
+            self.index(s.index, scope)
+            vt = self.expr(s.value, scope)
+            sym = self.use_name(s.name, s.line, s.col, WRITE, scope, indexed=True)
+            if sym is not None and sym.kind == ARRAY:
+                self.store(sym.type, vt, s.value, f"to an element of the {sym.type} array '{s.name}'")
         elif isinstance(s, A.Call):
             self.call(s, scope)
         elif isinstance(s, A.Input):
             t = s.target
             if isinstance(t, A.ArrayRef):
-                self.expr(t.index, scope)
-                self.use_name(t.name, t.line, t.col, WRITE, scope, indexed=True)
+                self.index(t.index, scope)
+                sym = self.use_name(t.name, t.line, t.col, WRITE, scope, indexed=True)
+                t.etype = sym.type if sym is not None and sym.kind == ARRAY else None
             else:
-                self.use_name(t.name, t.line, t.col, WRITE, scope)
+                sym = self.use_name(t.name, t.line, t.col, WRITE, scope)
+                t.etype = sym.type if sym is not None and sym.kind in (VARIABLE, PARAMETER) else None
         elif isinstance(s, A.Output):
             self.expr(s.value, scope)
         elif isinstance(s, A.Return):
             self.give(s, scope)
         elif isinstance(s, A.If):
-            self.expr(s.cond, scope)
+            self.condition(s.cond, scope, "CHECK")
             self.block(s.then, scope, "CHECK")
             for e in s.elifs:
-                self.expr(e.cond, scope)
+                self.condition(e.cond, scope, "RECHECK")
                 self.block(e.body, scope, "RECHECK")
             if s.else_ is not None:
                 self.block(s.else_, scope, "OTHERWISE")
         elif isinstance(s, A.Repeat):
-            self.expr(s.cond, scope)
+            self.condition(s.cond, scope, "REPEAT")
             self.block(s.body, scope, "REPEAT", loop=True)
         elif isinstance(s, A.Count):
             header = self.table.new_scope(f"COUNT header @{s.line}:{s.col}", "count", scope, s.line, s.col, loop=True)
             self.stmt(s.init, header)
-            self.expr(s.cond, header)
+            self.condition(s.cond, header, "the COUNT test (its middle part)")
             self.stmt(s.update, header)
             self.block(s.body, header, "COUNT")
         elif isinstance(s, (A.Exit, A.Skip)):
@@ -200,9 +229,10 @@ class Analyzer:
             raise ValueError(f"unexpected statement {s.kind}")
 
     def give(self, s: A.Return, scope: Scope) -> None:
-        if s.value is not None:
-            self.expr(s.value, scope)
+        vt = self.expr(s.value, scope) if s.value is not None else None
         fn = scope.function
+        if fn is not None and fn.type != "EMPTY" and s.value is not None:
+            self.store(fn.type, vt, s.value, f"from '{fn.name}', which returns {fn.type}", verb="give")
         if fn is None:
             self.error(s.line, s.col, "GIVE is only allowed inside a TASK (function), not at the top level")
         elif fn.type == "EMPTY" and s.value is not None:
@@ -212,57 +242,111 @@ class Analyzer:
             self.error(s.line, s.col, f"'{fn.name}' must return a {fn.type} value: write GIVE value/, "
                                       f"not GIVE/")
 
-    # ------------------------------------------------------------------ expressions
-    def expr(self, e: A.Node, scope: Scope) -> None:
-        if isinstance(e, A.Literal):
+    # ------------------------------------------------------------------ types of statements
+    def store(self, target: str, value: str | None, node: A.Node, where: str, verb: str = "assign") -> None:
+        """Assignment compatibility: equal types, or widening NUM -> DEC -> PRECISE."""
+        if value is None or T.assignable(target, value):
             return
+        why = (f" ({value} -> {target} is narrowing: only NUM -> DEC -> PRECISE is automatic)"
+               if T.is_numeric(target) and T.is_numeric(value) else "")
+        self.type_error(node, f"cannot {verb} a {value} value {where}{why}")
+
+    def condition(self, e: A.Node, scope: Scope, where: str) -> None:
+        t = self.expr(e, scope)
+        if t is not None and t != T.FLAG:
+            self.type_error(e, f"the condition of {where} must be FLAG, but it is {t}")
+
+    def index(self, e: A.Node, scope: Scope) -> None:
+        t = self.expr(e, scope)
+        if t is not None and t != T.NUM:
+            self.type_error(e, f"an array index must be NUM, but it is {t}")
+
+    # ------------------------------------------------------------------ expressions (return the type)
+    def expr(self, e: A.Node, scope: Scope) -> str | None:
+        e.etype = self._expr(e, scope)
+        return e.etype
+
+    def _expr(self, e: A.Node, scope: Scope) -> str | None:
+        if isinstance(e, A.Literal):
+            return T.LITERAL_TYPE[e.type]
         if isinstance(e, A.VarRef):
-            self.use_name(e.name, e.line, e.col, READ, scope)
-        elif isinstance(e, A.ArrayRef):
-            self.expr(e.index, scope)
-            self.use_name(e.name, e.line, e.col, READ, scope, indexed=True)
-        elif isinstance(e, A.Length):
+            sym = self.use_name(e.name, e.line, e.col, READ, scope)
+            return sym.type if sym is not None and sym.kind in (VARIABLE, PARAMETER) else None
+        if isinstance(e, A.ArrayRef):
+            self.index(e.index, scope)
+            sym = self.use_name(e.name, e.line, e.col, READ, scope, indexed=True)
+            return sym.type if sym is not None and sym.kind == ARRAY else None
+        if isinstance(e, A.Length):
             line, col = e.name_pos
             sym = self.use_name(e.name, line, col, READ, scope, as_length=True)
             if sym is not None and sym.kind != ARRAY:
                 self.error(line, col, f"LENGTH needs an array, but '{e.name}' is a {sym.kind}")
-        elif isinstance(e, A.Call):
-            self.call(e, scope)
-        elif isinstance(e, A.AcademicCall):
-            self.academic(e, scope)
-        elif isinstance(e, A.BinaryOp):
-            self.expr(e.left, scope)
-            self.expr(e.right, scope)
-        elif isinstance(e, A.UnaryOp):
-            self.expr(e.operand, scope)
-        else:
-            raise ValueError(f"unexpected expression {e.kind}")
+            return T.NUM
+        if isinstance(e, A.Call):
+            sym = self.call(e, scope)
+            if sym is None:
+                return None
+            if sym.type == T.EMPTY:
+                self.type_error(e, f"'{e.name}' is an EMPTY function: it gives no value, so it cannot be "
+                                   f"used in an expression (call it as a statement: {e.name}(...)/)")
+                return None
+            return sym.type
+        if isinstance(e, A.AcademicCall):
+            return self.academic(e, scope)
+        if isinstance(e, A.BinaryOp):
+            lt, rt = self.expr(e.left, scope), self.expr(e.right, scope)
+            if lt is None or rt is None:
+                return None
+            result, why = T.binary_result(e.op, lt, rt)
+            if result is None:
+                self.type_error(e, why)
+            return result
+        if isinstance(e, A.UnaryOp):
+            ot = self.expr(e.operand, scope)
+            if ot is None:
+                return None
+            result, why = T.unary_result(e.op, ot)
+            if result is None:
+                self.type_error(e, why)
+            return result
+        raise ValueError(f"unexpected expression {e.kind}")
 
-    def call(self, c: A.Call, scope: Scope) -> None:
-        for a in c.args:
-            self.expr(a, scope)
+    def call(self, c: A.Call, scope: Scope) -> Symbol | None:
+        """Checks a user function call; returns the function's symbol when it is one."""
+        arg_types = [self.expr(a, scope) for a in c.args]
         sym = self.use_name(c.name, c.line, c.col, CALL, scope)
         if sym is None:
-            return
+            return None
         if sym.kind != FUNCTION:
             self.error(c.line, c.col, f"'{c.name}' is a {sym.kind}, not a function, so it cannot be called")
-            return
+            return None
         if scope.function is sym:
             self.error(c.line, c.col, f"'{c.name}' calls itself: recursion is not allowed in Nexa v2.1")
         want, got = len(sym.params or []), len(c.args)
         if want != got:
             self.error(c.line, c.col, f"'{c.name}' takes {_plural(want, 'argument')} "
                                       f"but {_plural(got, 'argument')} {'was' if got == 1 else 'were'} given")
+        else:
+            for i, ((ptype, pname), arg, at) in enumerate(zip(sym.params or [], c.args, arg_types), start=1):
+                self.store(ptype, at, arg, f"to parameter {i} of '{c.name}' ({ptype} {pname})", verb="pass")
+        return sym
 
-    def academic(self, c: A.AcademicCall, scope: Scope) -> None:
-        for a in c.args:
-            self.expr(a, scope)
-        params, _ = ACADEMIC_SIGNATURES[c.command]
+    def academic(self, c: A.AcademicCall, scope: Scope) -> str:
+        arg_types = [self.expr(a, scope) for a in c.args]
+        params, result = ACADEMIC_SIGNATURES[c.command]
         if len(params) != len(c.args):
             got = len(c.args)
             self.error(c.line, c.col, f"{c.command} takes {_plural(len(params), 'argument')} "
                                       f"({', '.join(params)}) but {_plural(got, 'argument')} "
                                       f"{'was' if got == 1 else 'were'} given")
+            return result
+        for i, (param, arg, at) in enumerate(zip(params, c.args, arg_types), start=1):
+            want = param.split()[0]
+            ok = at is None or (T.is_numeric(at) if want == "NUM|DEC" else at == want)
+            if not ok:
+                need = "a number" if want == "NUM|DEC" else want
+                self.type_error(arg, f"argument {i} of {c.command} ({param}) must be {need}, but it is {at}")
+        return result
 
     # ------------------------------------------------------------------ name resolution
     def use_name(self, name: str, line: int, col: int, kind: str, scope: Scope,

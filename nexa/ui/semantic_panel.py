@@ -41,7 +41,7 @@ class SemanticPanel(QWidget):
 
         # page 1: the analysis
         self.ast_tree = QTreeWidget()
-        self.ast_tree.setHeaderLabels(["Abstract syntax tree", "Line:Col"])
+        self.ast_tree.setHeaderLabels(["Abstract syntax tree", "Type", "Line:Col"])
         self.ast_tree.setColumnWidth(0, 420)
         self.ast_tree.setToolTip("Click a node to jump to it in the code")
         self.ast_tree.itemClicked.connect(self._ast_jump)
@@ -119,10 +119,12 @@ class SemanticPanel(QWidget):
         navy, muted = QColor(theme.PRIMARY), QColor(theme.MUTED)
 
         def add(parent, node, role: str):
-            item = QTreeWidgetItem([(f"{role}: " if role else "") + node.summary(), f"{node.line}:{node.col}"])
+            item = QTreeWidgetItem([(f"{role}: " if role else "") + node.summary(), node.etype or "",
+                                    f"{node.line}:{node.col}"])
             item.setData(0, Qt.UserRole, (node.line, node.col))
             item.setForeground(0, navy)
-            item.setForeground(1, muted)
+            item.setForeground(1, QColor(theme.SUCCESS))
+            item.setForeground(2, muted)
             if isinstance(parent, QTreeWidgetItem):
                 parent.addChild(item)
             else:

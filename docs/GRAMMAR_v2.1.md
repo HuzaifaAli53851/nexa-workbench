@@ -171,8 +171,13 @@ These are deliberately *not* in the grammar (they are context-sensitive):
 | `FIND_SCHOLARSHIP` | `(TEXT category)` | `NUM` (matches printed) |
 | `CHECK_ELIGIBILITY` | `(NUM\|DEC marks, NUM\|DEC minimum)` | `FLAG` (`marks GE minimum`) |
 
-### Open questions for the semantic milestone (proposed defaults; confirm before building)
+### Type rules (proposed defaults, confirmed by the project owner for Phase 3; implemented in `nexa/semantic/types.py`)
 * Implicit widening `NUM → DEC → PRECISE` in assignments and arithmetic. Narrowing is not allowed.
 * `TEXT ADD TEXT` concatenates. No other operator works on `TEXT` or `LETTER`, except `EQ`/`NE`.
 * `DIVIDE` on two `NUM`s does integer division (Python `//`), and `MOD` is `NUM`-only. Division by zero is a RUNTIME ERROR.
 * Nested block scopes. A `COUNT` init that declares a variable puts it in the loop's own scope.
+* `EQ`/`NE` on two equal types or two numbers; `GT LT GE LE` on numbers (or `LETTER` vs `LETTER`); `ALL ANY NOT` on `FLAG`;
+  unary minus on numbers. Widening also applies to arguments and `GIVE` values. Array indexes must be `NUM`.
+  A call to an `EMPTY` function cannot be used as a value.
+* Storage widths for relative addresses (textbook section 6.3.4): `NUM` 4, `DEC` 8, `PRECISE` 16, `LETTER` 1, `FLAG` 1,
+  `TEXT` 8 (a reference). An array is size × element width. Offsets restart at 0 in each function (parameters first).
