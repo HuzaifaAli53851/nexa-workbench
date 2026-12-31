@@ -16,3 +16,6 @@ OTHERWISE
     SHOW("Keep improving")/
 }
 FINISH
+
+// expected output:
+// High score

@@ -612,7 +612,7 @@ def test_line_summary_uses_token_pairs_and_opens_the_simulator(win):
     rows = [[m.index(r, c).data() for c in range(4)] for r in range(m.rowCount())]
     assert rows[2] == ["3", "<NUM> <ID, age> <ASSIGN> <INT_LIT, 20> <TERMINATOR>",
                        "S0 SID SASSIGN SASSIGN_END SINT SSLASH", ""]
-    assert rows[-1][1] == "<FINISH>"
+    assert rows[6][:2] == ["7", "<FINISH>"]   # after FINISH: the "// expected output:" comment block
     win.simulator.set_mode("Overall")
     lex.summary.table.clicked.emit(m.index(3, 1))            # a click on line 4
     sim = win.simulator

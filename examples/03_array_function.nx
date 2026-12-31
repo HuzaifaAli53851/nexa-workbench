@@ -19,3 +19,8 @@ DISPLAY_MESSAGE()/
 SHOW(result)/
 SHOW(LENGTH(scores))/
 FINISH
+
+// expected output:
+// Welcome to Nexa
+// 150
+// 3

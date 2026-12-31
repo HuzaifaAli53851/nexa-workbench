@@ -17,6 +17,9 @@ Examples
   python -m nexa ast examples/03_array_function.nx [--parser "LALR(1)"]   # abstract syntax tree
   python -m nexa symbols examples/03_array_function.nx   # scopes, symbol table, SEMANTIC errors
   python -m nexa types examples/invalid/type_errors.nx   # type of every expression, type errors
+  python -m nexa sdd [--find ArithTail]                    # the SDD: semantic rules of every production
+  python -m nexa annotate examples/02_condition.nx [--order] [--all]   # annotated parse tree / evaluation order
+  python -m nexa tac examples/05_loops.nx [--run --input 5]            # three-address code (+ run it)
   python -m nexa analyze --list            # Grammar Lab presets
   python -m nexa analyze [--preset NAME | --file grammar.txt] [--max-length N] [--time-limit S]
 """
@@ -253,6 +256,63 @@ def cmd_types(args) -> int:
     return 0 if result.semantic.ok else 1
 
 
+def _ir_run(args):
+    result = wb.run(_read(args.file), args.parser)
+    print(f"Nexa grammar v{GRAMMAR_VERSION} | parser: {args.parser} | file: {args.file}")
+    why = wb.ir_blocker(result)
+    if why is not None:
+        for d in result.diagnostics:
+            print(d)
+        print(why)
+        return result, None
+    return result, wb.annotate_program(result)
+
+
+def cmd_sdd(args) -> int:
+    print(wb.sdd_text(args.find))
+    return 0
+
+
+def cmd_annotate(args) -> int:
+    _, ann = _ir_run(args)
+    if ann is None:
+        return 1
+    if args.order:
+        _hr(f"EVALUATION ORDER  ({len(ann.steps)} steps: depth first, left to right; "
+            "inherited before a child, synthesized after)")
+        print(ann.order_text())
+    else:
+        _hr("ANNOTATED PARSE TREE  [attributes]" + ("" if args.all else "   (ε nodes hidden; --all shows them)"))
+        print(ann.tree_text(hide_epsilon=not args.all))
+    return 0
+
+
+def cmd_tac(args) -> int:
+    from .ir.tac_runner import run_tac
+    _, ann = _ir_run(args)
+    if ann is None:
+        return 1
+    prog = ann.tac
+    _hr(f"THREE-ADDRESS CODE  ({len(prog.rows())} instructions, {prog.temps} temporaries)")
+    line = None
+    for k, labels, instr, src in prog.rows():
+        if src != line:
+            print(f"        // line {src}")
+            line = src
+        print(f"  {k:>4}  {labels:<8}{instr}")
+    if not args.run:
+        return 0
+    inputs = [x for x in (args.input or "").split(",") if x.strip()]
+    out = run_tac(prog, inputs)
+    _hr(f"OUTPUT  (input: {', '.join(inputs) or 'none'})")
+    if out.output:
+        print(out.text)
+    if out.error:
+        print(out.error)
+        return 1
+    return 0
+
+
 def cmd_analyze(args) -> int:
     """Grammar Lab: left recursion, non-determinism, ambiguity (same report as the GUI page)."""
     from .grammar.analysis import GrammarTextError, format_report
@@ -370,6 +430,22 @@ def main(argv=None) -> int:
     ty.add_argument("file")
     ty.add_argument("--parser", default="LL(1)", choices=[m for m in wb.PARSER_METHODS if m != "LR(0)"])
     ty.set_defaults(func=cmd_types)
+    sd = sub.add_parser("sdd", help="the syntax-directed definition: semantic rules of every production")
+    sd.add_argument("--find", help="only productions or rules that contain this text")
+    sd.set_defaults(func=cmd_sdd)
+    ir_parsers = [m for m in wb.PARSER_METHODS if m != "LR(0)"]
+    ao = sub.add_parser("annotate", help="annotated parse tree (attribute values) of an error-free program")
+    ao.add_argument("file")
+    ao.add_argument("--parser", default="LL(1)", choices=ir_parsers)
+    ao.add_argument("--order", action="store_true", help="print the evaluation order (one line per attribute)")
+    ao.add_argument("--all", action="store_true", help="also show the ε nodes")
+    ao.set_defaults(func=cmd_annotate)
+    tc = sub.add_parser("tac", help="three-address code of an error-free program")
+    tc.add_argument("file")
+    tc.add_argument("--parser", default="LL(1)", choices=ir_parsers)
+    tc.add_argument("--run", action="store_true", help="run the code")
+    tc.add_argument("--input", help="ACCEPT values, comma separated, e.g. 5,7")
+    tc.set_defaults(func=cmd_tac)
     an = sub.add_parser("analyze", help="Grammar Lab: left recursion, non-determinism and ambiguity")
     src = an.add_mutually_exclusive_group()
     src.add_argument("--preset", help="a preset name, or a unique part of it (default: the current grammar)")

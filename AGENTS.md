@@ -46,10 +46,16 @@ nexa/semantic/symbols.py     Scope, Symbol, SymbolTable
 nexa/semantic/analyzer.py    declaration + type checks -> SEMANTIC diagnostics, E.type on every expression,
                              Width / Offset of every symbol                              [done]
 nexa/semantic/types.py       the type rules (widening, operators, widths), shared with nexa/ir/
+nexa/ir/sdd.py               the SDD: semantic rules (text + Python) of all 112 productions, S/I kinds (Dragon book ch. 5-6)
+nexa/ir/annotate.py          evaluates the SDD over the parse tree -> annotated parse tree + evaluation order + TAC
+nexa/ir/tac.py               three-address code: addresses, instructions, label/temp numbering
+nexa/ir/tac_runner.py        TAC interpreter (inputs as a list; reused for Phase 5)
+nexa/ir/academic_data.py     fixed dataset behind SEARCH_UNIVERSITY / FIND_COURSE / FIND_SCHOLARSHIP / CHECK_ELIGIBILITY
 nexa/workbench.py            pipeline used by both CLI and GUI
 nexa/workbench.py            also phase_status(): the ✓ / ✗ n / – / soon badge of each of the 6 phases
 nexa/__main__.py             CLI: run | tokens | grammar | table | states | dfa [--line N [--explain] | --all] | lr0-report | analyze | ast | symbols
                              | phases FILE [--parser M]   (the phase bar's badges in the terminal) | types FILE
+                             | sdd [--find TEXT] | annotate FILE [--order] [--all] | tac FILE [--run --input 5,7]
 nexa/ui/                     PySide6 pages (splash, dashboard, guide, compiler, grammar lab, DFA simulator
                              dfa_sim_page.py), theme.py + style.qss, highlighter. Layout targets 1366 x 768 first.
 nexa/ui/phases.py            the 6 compiler phases and the tools: ONE list, used by the sidebar and the phase bar
@@ -57,7 +63,7 @@ nexa/ui/nav.py               Sidebar (every page but the splash) and PhaseBar (t
 nexa/ui/phase_pages.py       PhaseHeader (title + status line + button), mark_tab(), the "Coming soon" page
 nexa/ui/lexical_panel.py     phase 1 page   nexa/ui/syntax_panel.py  phase 2 page
 nexa/ui/semantic_panel.py    phase 3 page (AST, symbol table, semantic errors; SDD / TAC tabs coming soon)
-examples/*.nx                valid programs; examples/invalid/*.nx must be rejected (lexer, parser or semantic checks)
+examples/*.nx                valid programs, each ending with "// expected output:" (+ "// input:"); examples/invalid/*.nx must be rejected (lexer, parser or semantic checks)
 tests/                       pytest
 ```
 

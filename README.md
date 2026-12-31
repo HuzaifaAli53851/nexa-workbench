@@ -65,6 +65,10 @@ python -m nexa ast examples/03_array_function.nx                 # abstract synt
 python -m nexa symbols examples/03_array_function.nx             # scopes, symbol table, SEMANTIC errors/warnings
 python -m nexa symbols examples/invalid/semantic_errors.nx       # one of each semantic error, exit code 1
 python -m nexa phases examples/invalid/semantic_errors.nx --parser "LL(1)"   # the 6 phase badges: ① ✓ ② ✓ ③ ✗ 13
+python -m nexa types examples/invalid/type_errors.nx            # the type of every expression + 21 type errors
+python -m nexa sdd --find ArithTail                              # the SDD: semantic rules and S/I attributes per production
+python -m nexa annotate examples/02_condition.nx --order         # annotated parse tree (without --order) / evaluation order
+python -m nexa tac examples/05_loops.nx --run --input 5          # three-address code, then run it
 python -m nexa analyze --list                                    # Grammar Lab presets
 python -m nexa analyze --preset "Nexa original"                  # left recursion, non-determinism, ambiguity
 python -m nexa analyze --file my_grammar.txt --max-length 12     # any grammar in nexa_grammar.py notation

@@ -522,3 +522,46 @@ def lab_original_vs_current(max_length: int | None = None, time_limit: float | N
     from .grammar.presets import CURRENT, ORIGINAL
     return compare_reports(lab_preset_report(ORIGINAL, max_length, time_limit),
                            lab_preset_report(CURRENT, max_length, time_limit))
+
+
+# ---------------------------------------------------------------- SDD, annotated parse tree, TAC (phase 3)
+def ir_blocker(result: RunResult) -> str | None:
+    """Why the SDD cannot be evaluated (None: it can). It needs an accepted, error-free program."""
+    if not result.method:
+        return "No parser chosen: choose one and press Run."
+    if not result.lex.ok:
+        return f"Not generated: fix the {len(result.lex.errors)} lexical error(s) first."
+    if result.prefer_shift:
+        return "Not generated: the LR(0) prefer-shift demo is not a real parse."
+    if not result.accepted:
+        return "Not generated: the parser rejected the program (see Phase 2)."
+    if result.semantic is not None and result.semantic.errors:
+        n = len(result.semantic.errors)
+        return f"Not generated: fix the {n} semantic / type error{'s' if n != 1 else ''} first (Semantic Errors tab)."
+    return None
+
+
+def annotate_program(result: RunResult):
+    """The annotated parse tree (nexa.ir.annotate.Annotation) of an error-free run; None otherwise."""
+    if ir_blocker(result) is not None:
+        return None
+    from .ir.annotate import annotate
+    return annotate(result.parse.tree, result.semantic.table)
+
+
+def sdd_text(find: str | None = None) -> str:
+    """The SDD, one block per production (`python -m nexa sdd [--find TEXT]`)."""
+    from .ir.sdd import entries
+    from .ir.sdd import find as find_entries
+    rows = find_entries(find) if find else entries()
+    out = [f"SYNTAX-DIRECTED DEFINITION  ({len(rows)} of {len(entries())} productions"
+           + (f" matching {find!r}" if find else "") + ")",
+           "S = synthesized, I = inherited, local = a rule-local value; evaluated depth first, left to right"]
+    for e in rows:
+        out.append("")
+        out.append(f"  {e.index:>3}  {e.head}")
+        for r in e.rules:
+            kind = {"S": "S", "I": "I", "local": "L"}[r.kind]
+            out.append(f"         [{kind}] {r.text}")
+        out.append(f"         attributes: {e.kinds_text}")
+    return "\n".join(out)

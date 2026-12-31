@@ -22,3 +22,16 @@ LETTER grade := 'A'/
 PRECISE fee := 125000.75/
 SHOW(ratio)/
 FINISH
+
+// input: 5
+// expected output:
+// 1
+// 2
+// 3
+// 4
+// 5
+// 1
+// 3
+// 5
+// 7
+// -2.5

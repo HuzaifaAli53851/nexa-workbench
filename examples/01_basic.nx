@@ -5,3 +5,7 @@ TEXT student_name := "Huzaifa"/
 SHOW(student_name)/
 SHOW(age)/
 FINISH
+
+// expected output:
+// Huzaifa
+// 20

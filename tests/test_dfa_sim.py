@@ -212,7 +212,7 @@ def test_cli_dfa_all(capsys):
     assert "  1     21   ↵     newline     S0        S0           skip whitespace (newline)" in out
     for section in ("PER-LINE SUMMARY", "STATE VISITS", "EDGE COUNTS"):
         assert section in out
-    assert "  S0           23      Start state" in out and "  SID       SID          46" in out
+    assert "  S0           26      Start state" in out and "  SID       SID          46" in out
     assert main(["dfa", str(ROOT / "examples" / "invalid" / "lexical_errors.nx"), "--all"]) == 1
 
 

@@ -9,3 +9,12 @@ CHECK (eligible)
     FIND_SCHOLARSHIP("Merit")/
 }
 FINISH
+
+// expected output:
+// National University of Sciences and Technology
+// Lahore University of Management Sciences
+// FAST National University
+// FAST National University: BS Computer Science
+// National University of Sciences and Technology: BS Computer Science
+// HEC Merit Scholarship
+// University Dean's List Award
